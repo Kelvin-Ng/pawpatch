@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1500 280" preserveAspectRatio="none">
+  <defs>
+    <g id="grass" fill="none" stroke="#80aa69" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M0 11L-4 4M8 10Q7 6 10 0M16 11L21 5"/>
+    </g>
+    <g id="bloom" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="none" stroke="#678951" stroke-width="3.2" d="M1 8Q7 20 4 44"/>
+      <path fill="#95be65" stroke="#698950" d="M5 35Q9 18 23 17Q21 33 5 35M4 38Q-12 38-16 24Q-2 24 4 38Z"/>
+      <path fill="currentColor" stroke="#a68d63" d="M-6-12C-6-25 11-23 9-10C20-17 27-1 14 2C27 10 13 23 6 13C3 28-13 20-9 10C-23 17-26-3-14-3C-26-13-13-21-6-12Z"/>
+      <circle r="7" fill="#ffcd52" stroke="#bd8c39"/>
+    </g>
+    <g id="leaf" fill="#97c681" stroke="#699961" stroke-width="2.5" stroke-linecap="round">
+      <path d="M0 57C-25 12-7-12 5 7Q18 29 0 57Z"/><path d="M0 57L-1 25"/>
+    </g>
+    <g id="bush">
+      <path d="M-45 170Q-24 12 49 61C71 13 129 40 127 91Q168 77 181 128Q225 107 247 184V242H-56Z" fill="#b8dca7" stroke="#96c58c" stroke-width="2.5"/>
+      <path d="M-32 86Q-15 50 49 66C104 17 127 89 124 107Q168 93 180 140Q220 123 244 190L-48 210Z" fill="#add39d"/>
+      <path d="M62 89L53 80M77 80L80 68M21 113L33 99M133 136L142 128M115 131L111 121M165 153L172 150" stroke="#8fbe85" stroke-linecap="round" stroke-width="6"/>
+    </g>
+  </defs>
+  <path d="M0 40Q185 47 420 164T880 189Q1215 153 1500 41V308H0Z" fill="#e2efc5" stroke="#d9e9b5" stroke-width="2"/>
+  <path d="M0 123Q246 97 536 212Q691 270 991 183Q1323 80 1500 96V305H0Z" fill="#d0e9c0"/>
+  <use xlink:href="#bush" transform="translate(0 4)"/>
+  <use xlink:href="#bush" transform="translate(1500 1) scale(-1.1 1.03)"/>
+  <path d="M-40 145Q213 142 495 218Q694 267 961 224T1540 147V305H-50Z" fill="#d8ecab" stroke="#b9d893" stroke-width="2.5"/>
+  <path d="M-20 240Q266 168 570 252Q870 295 1110 237T1530 210V310H-20Z" fill="#c3e49b"/>
+  <g opacity=".82">
+    <use xlink:href="#grass" x="235" y="197"/><use xlink:href="#grass" x="470" y="241"/><use xlink:href="#grass" x="1235" y="195"/><use xlink:href="#grass" x="1100" y="254"/><use xlink:href="#grass" x="890" y="263"/>
+    <use xlink:href="#grass" x="154" y="236"/><use xlink:href="#grass" x="1364" y="237"/><use xlink:href="#grass" x="22" y="174"/><use xlink:href="#grass" x="1435" y="163"/>
+  </g>
+  <g color="#fffdf4">
+    <use xlink:href="#bloom" transform="translate(101 148) rotate(-14) scale(1.04)"/>
+    <use xlink:href="#bloom" transform="translate(166 171) rotate(20) scale(.72)" color="#ffdf79"/>
+    <use xlink:href="#bloom" transform="translate(43 216) rotate(-26) scale(.86)" color="#ffac99"/>
+    <use xlink:href="#bloom" transform="translate(345 224) rotate(-8) scale(.58)"/>
+    <use xlink:href="#bloom" transform="translate(1395 143) rotate(20) scale(1.03)" color="#ffcf78"/>
+    <use xlink:href="#bloom" transform="translate(1317 178) rotate(-16) scale(.9)"/>
+    <use xlink:href="#bloom" transform="translate(1467 199) rotate(14) scale(1.1)"/>
+    <use xlink:href="#bloom" transform="translate(1170 224) rotate(14) scale(.66)" color="#ffa8a3"/>
+    <use xlink:href="#bloom" transform="translate(1252 256) rotate(-15) scale(.68)"/>
+    <use xlink:href="#bloom" transform="translate(279 258) rotate(-8) scale(.76)" color="#ffce52"/>
+  </g>
+  <g>
+    <use xlink:href="#leaf" transform="translate(70 262) rotate(-31)"/>
+    <use xlink:href="#leaf" transform="translate(122 234) rotate(16)"/>
+    <use xlink:href="#leaf" transform="translate(155 246) rotate(44)"/>
+    <use xlink:href="#leaf" transform="translate(1385 261) rotate(-42)"/>
+    <use xlink:href="#leaf" transform="translate(1387 231) rotate(-7)"/>
+    <use xlink:href="#leaf" transform="translate(1430 239) rotate(27)"/>
+  </g>
+</svg>
