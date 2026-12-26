@@ -149,13 +149,17 @@ const Parks = (() => {
   // Minimize the total units checked plus the longest uninterrupted run
   // beyond its first deduction. Compare counts on ties so the displayed
   // breakdown is stable under rotation and relabeling.
-  function solveEffort(g,hits,conflict){
+  function solveEffort(g,hits,conflict,proofs){
     const {groups,cells,n}=g;
-    const seen=new Map();
+    const seen=new Map(),cache=new Map();
     let best;
     function earlier(a,b){
-      for(const k of ['score','longest','triples','pairs','singles']){
+      for(const k of ['score','peak','proofWork','longest','triples','pairs','singles']){
         if(a[k]!==b[k])return a[k]<b[k];
+      }
+      if(a.depths.length!==b.depths.length)return a.depths.length<b.depths.length;
+      for(let i=0;i<a.depths.length;i++){
+        if(a.depths[i]!==b.depths[i])return a.depths[i]<b.depths[i];
       }
       for(let i=0;i<a.runs.length;i++){
         if(a.runs[i]!==b.runs[i])return a.runs[i]<b.runs[i];
@@ -179,13 +183,22 @@ const Parks = (() => {
       if(best&&stats.score>=best.score)return;
       if(found>previous)run=0;
       // Live cells are always a subsequence of the original row-major list.
-      const key=run+'/'+stats.longest+'/'+Array.from(live).join(',');
+      const state=Array.from(live).join(',');
+      const key=run+'/'+stats.longest+'/'+stats.peak+'/'+state;
       const old=seen.get(key);
       if(old&&!earlier(stats,old))return;
       seen.set(key,stats);
-      const moves=deductions(g,live,domains,hits,conflict);
-      moves.sort((a,b)=>a.cost-b.cost||b.cells.length-a.cells.length);
-      for(const {cost,cells} of moves){
+      let moves=cache.get(state);
+      if(!moves){
+        moves=deductions(g,live,domains,hits,conflict);
+        if(!moves.length&&proofs){
+          const proof=proofs(live);
+          if(proof)for(const i of proof.ruledOut)moves.push({cost:proof.depth,cells:[i],proof:true});
+        }
+        moves.sort((a,b)=>a.cost-b.cost||b.cells.length-a.cells.length);
+        cache.set(state,moves);
+      }
+      for(const {cost,cells,proof} of moves){
         const longest=Math.max(stats.longest,run+1);
         const bonus=longest>stats.longest&&longest>1?1:0;
         const score=stats.score+cost+bonus;
@@ -196,27 +209,50 @@ const Parks = (() => {
         if(run)runs[runs.length-1]++;
         else runs.push(1);
         const next={...stats,longest,score,runs};
-        if(cost===1)next.singles++;
+        if(proof){
+          next.depths=stats.depths.concat(cost);
+          next.peak=Math.max(stats.peak,cost);
+          next.proofWork+=cost;
+        }else if(cost===1)next.singles++;
         else if(cost===2)next.pairs++;
         else next.triples++;
         search(after,found,run+1,next);
       }
     }
-    search(new Set(cells),0,0,{score:0,longest:0,singles:0,pairs:0,triples:0,runs:[]});
+    search(new Set(cells),0,0,{score:0,longest:0,singles:0,pairs:0,triples:0,runs:[],peak:0,depths:[],proofWork:0});
     return best;
   }
 
-  // Independent human-style grader. No planted placement is passed in.
-  function analyze(g,expected=0){
+  // Use the same orientation and region ordering to break ties among
+  // shortest proofs, including on reflected or recolored copies.
+  function canonical({n,z}){
+    let best;
+    for(let k=0;k<8;k++){
+      const colors=[],out=[];let next=0;
+      for(let i=0;i<z.length;i++){
+        let x=i%n,y=Math.floor(i/n);
+        if(k&1)x=n-1-x;
+        if(k&2)y=n-1-y;
+        const v=z[k&4?x*n+y:y*n+x];
+        if(colors[v]===undefined)colors[v]=next++;
+        out.push(colors[v]);
+      }
+      const key=out.join('');
+      if(best===undefined||key<best)best=key;
+    }
+    return best;
+  }
+  // The planted solution is never used in grading.
+  function analyze(input){
+    const g=prepare({n:input.n,z:Array.from(canonical(input),Number)});
     const {n,cells,row,col,z,groups}=g;
     const hits=cells.map(i=>cells.filter(j=>i!==j && (row[i]===row[j]||col[i]===col[j]||z[i]===z[j]||g.diag[i].includes(j))));
     const conflict=hits.map(a=>new Set(a));
-    const live=new Set(cells);
-    const rounds=[];
+
     // Breadth-first search over productive forced placements. A trial starts
     // with one hypothetical cat. The first empty unit is a shortest proof.
     // Ignore already propagated singles and merge identical candidate sets.
-    function shortestProofs(){
+    function shortestProofs(live){
       const frontier=[];
       for(const i of live){
         if(!hits[i].some(j=>live.has(j)))continue;
@@ -251,116 +287,132 @@ const Parks = (() => {
             next.push({i,pool:after});
           }
         }
-        if(ruledOut.size)return {depth,ruledOut};
+        if(ruledOut.size){
+          // Commit one contradiction at a time. Prefer a candidate whose
+          // exclusion immediately leaves a singleton, with canonical ties.
+          let best=-1,impact=-1;
+          for(const i of ruledOut){
+            const value=g.units[i].reduce((v,u)=>v+Number(groups[u].filter(j=>live.has(j)).length===2),0);
+            if(value>impact){best=i;impact=value;}
+          }
+          return {depth,ruledOut:[best]};
+        }
         layer=next;
       }
       return null;
     }
-    // Batch propagation determines the technique tier and Expert proof
-    // depth only. Medium and Hard are scored separately, one check at a time.
-    while(live.size>n){
-      const domains=groups.map(a=>a.filter(i=>live.has(i)));
-      if(domains.some(a=>!a.length))return null;
-      const drop=new Set();
-      for(const a of domains) if(a.length===1){
-        for(const j of hits[a[0]])if(live.has(j))drop.add(j);
-      }
-      if(drop.size){
-        for(const i of drop)live.delete(i);
-        rounds.push({tier:1,removed:drop.size});
-        continue;
-      }
-      const moves=deductions(g,live,domains,hits,conflict);
-      let tier=moves[0]?.cost===1?2:3,depth=0;
-      for(const move of moves)for(const i of move.cells)drop.add(i);
-      if(!drop.size){
-        tier=4;
-        const result=shortestProofs();
-        if(!result)return null;
-        depth=result.depth;
-        for(const i of result.ruledOut)drop.add(i);
-      }
-      rounds.push({tier,depth,removed:drop.size});
-      for(const i of drop)live.delete(i);
+    const effort=solveEffort(g,hits,conflict,shortestProofs);
+    if(!effort)return null;
+    const {singles,pairs,triples,peak,depths}=effort;
+    const tier=peak?4:pairs+triples?3:singles?2:1;
+    return {tier,effort,depth:peak,depths,values:[n,singles,2*pairs+3*triples,peak]};
+  }
+  // A filter stores the lower bound for each band. Zero disallows that
+  // technique. -1 is a wildcard, including zero. The preset buttons use
+  // the very same matching code as the custom editor.
+  const ranges=[[6,7,8,9],[0,1,4,7,10],[0,2,3,4,6],[0,2,3,4,5,6]];
+  const presets=[[6,0,0,0],[7,1,0,0],[8,4,2,0],[9,7,4,3]];
+  const same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+  const presetId=profile=>presets.findIndex(p=>same(p,profile))+1;
+  const valid=profile=>Array.isArray(profile)&&profile.length===4&&
+    profile.every((v,i)=>v===-1||ranges[i].includes(v));
+  const bands=values=>values.map((v,i)=>ranges[i].filter(k=>k<=v).at(-1));
+  const accepts=(filter,values)=>filter.every((v,i)=>v===-1||v===values[i]);
+  const matches=(filter,rating)=>accepts(filter,bands(rating.values));
+  let catalogue=[];
+  function usePatterns(data){
+    catalogue=Object.entries(data).map(([key,seeds])=>({bands:key.split(',').map(Number),seeds}));
+  }
+  function choices(profile){
+    return valid(profile)?catalogue.filter(group=>accepts(profile,group.bands)):[];
+  }
+  // Suggest a supported profile while changing as few specific requests
+  // as possible. Prefer to keep the control the player just changed.
+  function nearest(profile,edited=-1){
+    let best,penalty=Infinity;
+    for(const {bands} of catalogue){
+      const next=profile.map((v,i)=>v===-1?-1:bands[i]);
+      let cost=0;
+      next.forEach((v,i)=>{
+        if(v!==profile[i])cost+=100+(i===edited?30:0)+Math.abs(ranges[i].indexOf(v)-ranges[i].indexOf(profile[i]));
+      });
+      if(cost<penalty){penalty=cost;best=next;}
     }
-    if(live.size!==n)return null;
-    const tier=Math.max(...rounds.map(r=>r.tier));
-    if(expected&&tier!==expected)return null;
-    const effort=(tier===2||tier===3)?solveEffort(g,hits,conflict):null;
-    const depths=rounds.filter(r=>r.tier===4).map(r=>r.depth);
-    return {tier,effort,rounds:rounds.length,depth:Math.max(0,...depths),depths,
-            counts:[1,2,3,4].map(t=>rounds.filter(r=>r.tier===t).length)};
+    return best;
   }
-  function rate(g){return analyze(g)?.tier||0;}
-  // Inclusive lower bounds. All scores above the last cut share a band.
-  // Easy only has the mixed target (0). Expert still filters on proof depth.
-  const targets=[[],[],[1,2,3,4,5,7,10],[1,8,10,12,14,16,19],[2,3,4,5,6]];
-  function band(rating){
-    const {tier,effort,depth}=rating;
-    if(tier===1)return 0;
-    const value=tier===4?depth:effort.score;
-    const options=targets[tier];
-    for(let i=options.length-1;i>0;i--)if(value>=options[i])return options[i];
-    return options[0];
-  }
-  let patterns={};
-  function usePatterns(data){patterns=data;}
   function fromSeed(s){
-    const cols=Array.from(s.slice(0,9),Number);
-    return {n:9,cats:cols.map((c,r)=>r*9+c),z:Array.from(s.slice(9),Number)};
+    const n=Math.floor(Math.sqrt(s.length));
+    return {n,cats:Array.from(s.slice(0,n),(c,r)=>r*n+Number(c)),z:Array.from(s.slice(n),Number)};
   }
-  // Long proofs are rare after unconstrained region growth. Perturb a
-  // previously generated partition near the requested depth, using actual
-  // boundary changes, not just colors or symmetries. Each edited cell is
-  // moved only once, contains no planted cat, and leaves its donor connected.
-  function reshape(seed){
-    const b=fromSeed(seed),{n,cats,z}=b;
+  function orient(b,mode){
+    const {n,z,cats}=b;
+    function transform(i){
+      let x=i%n,y=Math.floor(i/n);
+      if(mode&1)x=n-1-x;
+      if(mode&2)y=n-1-y;
+      return mode&4?x*n+y:y*n+x;
+    }
+    const regions=[];
+    z.forEach((v,i)=>regions[transform(i)]=v);
+    return {n,z:regions,cats:cats.map(transform).sort((a,b)=>a-b)};
+  }
+  // Move boundary cells without moving an answer or disconnecting a region.
+  function reshape(seed,count){
+    const b=fromSeed(seed),{cats,z}=b;
     const fixed=new Set(cats);
-    const count=2+random(6);
     for(let k=0;k<count;k++){
       const g=prepare(b),options=[];
-      for(const i of g.cells) if(!fixed.has(i)){
+      for(const i of g.cells)if(!fixed.has(i)){
         for(const j of g.step[i])if(z[i]!==z[j])options.push([i,z[j]]);
       }
       const move=shuffle(options).find(([i])=>canRemove(g,i));
       if(!move)return null;
       fixed.add(move[0]);z[move[0]]=move[1];
     }
-    const flipX=random(2),flipY=random(2),transpose=random(2);
-    function transform(i){
-      let x=i%n,y=Math.floor(i/n);
-      if(flipX)x=n-1-x;
-      if(flipY)y=n-1-y;
-      return transpose?x*n+y:y*n+x;
-    }
-    const regions=[];
-    z.forEach((v,i)=>regions[transform(i)]=v);
-    return {n,z:regions,cats:cats.map(transform).sort((a,b)=>a-b)};
+    return b;
   }
-  function attempt(level,target=0){
-    const n=level+5;
-    const guided=level===4&&target>=3&&patterns[target]?.length&&random(5)!==0;
-    let board,g;
-    if(guided){
-      let seeds=patterns[target];
-      if(target>3&&random(5)===0)seeds=patterns[target-1]||seeds;
-      board=reshape(choice(seeds));
-      if(!board)return null;
-      g=prepare(board);
-      if(alternative(g,new Set(board.cats)))return null;
-    }else{
-      board=grow(geometry(n),level);
-      g=repair(board);
-      if(!g)return null;
-    }
-    const sizes=g.groups.slice(n*2).map(a=>a.length);
-    if(Math.max(...sizes)>n*n*0.32 || sizes.filter(x=>x===1).length>(level===1?2:1))return null;
-    if(level===2&&Math.min(...sizes)===1)return null;
-    const rating=analyze(g,level);
-    if(!rating||rating.tier!==level||(target&&band(rating)!==target))return null;
-    const labels=shuffle(range(n));
-    return {n,z:board.z.map(k=>labels[k]),cats:board.cats,level,rating,target};
+  function acceptable(g){
+    const sizes=g.groups.slice(g.n*2).map(a=>a.length);
+    return Math.max(...sizes)<=g.n*g.n*.36&&sizes.filter(x=>x===1).length<=3;
   }
-  return {attempt,prepare,rate,analyze,alternative,canRemove,targets,band,usePatterns,fromSeed};
+  function fresh(n,plain){
+    const b=grow(geometry(n),plain?1:2);
+    return repair(b)?b:null;
+  }
+  function certify(b,filter,previous){
+    if(!b||canonical(b)===previous)return null;
+    const g=prepare(b);
+    if(!acceptable(g)||alternative(g,new Set(b.cats)))return null;
+    const rating=analyze(g);
+    if(!rating||!matches(filter,rating))return null;
+    const labels=shuffle(range(b.n)),result=orient(b,random(8));
+    result.z=result.z.map(k=>labels[k]);
+    return {...result,rating,level:rating.tier,profile:filter.slice()};
+  }
+  // Finite search for a fresh partition. For thin bands we can also draw
+  // from a verified pool. Never loosen the four bounds to satisfy a request.
+  function* generate(filter,previous=''){
+    const available=choices(filter);
+    if(!available.length)return;
+    const group=choice(available);
+    const [n,checks,pairs,proof]=group.bands;
+    const start=Date.now();
+    const raw=proof?2:pairs?10:25;
+    for(let k=0;k<raw+28&&Date.now()-start<650;k++){
+      const b=k<raw?fresh(n,checks===0&&!pairs&&!proof):
+        reshape(choice(group.seeds),1+random(k<raw+12?5:2));
+      const result=certify(b,filter,previous);
+      if(result){yield result;return;}
+      yield null;
+    }
+    // All supported bands have at least two distinct base partitions.
+    for(const seed of shuffle(group.seeds.slice())){
+      const result=certify(fromSeed(seed),filter,previous);
+      if(result){yield result;return;}
+      yield null;
+    }
+  }
+  return {prepare,analyze,canonical,alternative,acceptable,fromSeed,fresh,reshape,
+    usePatterns,ranges,presets,presetId,valid,bands,matches,choices,nearest,generate};
 })();
-if(typeof module!=='undefined') module.exports=Parks;
+if(typeof module!=='undefined')module.exports=Parks;

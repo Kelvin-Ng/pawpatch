@@ -1,15 +1,31 @@
-// Usage: node checks/pack-seeds.cjs <one or more paths from collect.cjs>
-const P=require('../dist/engine.js'), fs=require('node:fs');
-const starts={3:[],4:[],5:[],6:[]}, seen=new Set();
-for (const file of process.argv.slice(2)) for (const line of fs.readFileSync(file,'utf8').trim().split('\n')){
-  if(!/^[0-8]{90}$/.test(line))continue;
-  const row=line.slice(0,9);
-  if(seen.has(row))continue;
-  const {n,z,cats}=P.fromSeed(line);
-  const g=P.prepare({n,z});
-  if(new Set(cats.map(i=>z[i])).size!==n||P.alternative(g,new Set(cats)))throw Error('Bad seed');
-  const k=Math.min(6,P.analyze(g).depth);
-  if(k>=3&&starts[k].length<70){starts[k].push(line);seen.add(row);}
+// Usage: node checks/pack-seeds.cjs <one or more files from collect.cjs>
+// Pack diverse start geometries and verify classifications independently of
+// any hints in the input. Require at least two layouts per supported band.
+const P=require('../dist/engine.js'),fs=require('node:fs');
+const groups={},seen=new Set();
+for(const path of process.argv.slice(2)){
+  for(const line of fs.readFileSync(path,'utf8').trim().split('\n')){
+    if(!line)continue;
+    const [n,s,...estimate]=line.split(' ');
+    const b=P.fromSeed(s);
+    if(b.n!==Number(n)||s.length!==b.n*b.n+b.n)throw Error('Malformed record');
+    const key=P.bands([b.n,...estimate.slice(0,3).map(Number)]).join(',');
+    const limit=P.presetId(key.split(',').map(Number))?60:10;
+    if(groups[key]?.length>=limit)continue;
+    const id=P.canonical(b);
+    if(seen.has(id))continue;
+    const g=P.prepare(b);
+    if(!P.acceptable(g)||P.alternative(g,new Set(b.cats)))continue;
+    const rating=P.analyze(g);
+    if(!rating||P.bands(rating.values).join(',')!==key)throw Error('Incorrect grade '+s);
+    (groups[key]??=[]).push(s);
+    seen.add(id);
+  }
 }
-console.log(Object.entries(starts).map(([k,v])=>[k,v.length]));
-if(Object.values(starts).every(arr=>arr.length))fs.writeFileSync('dist/patterns.js','// Starting geometries only. Boundary edits, uniqueness checks and grading run at play time.\nParks.usePatterns('+JSON.stringify(starts,null,2)+');\n');
+for(const key in groups)if(groups[key].length<2)delete groups[key];
+for(const p of P.presets){
+  console.log(p.join(','),groups[p.join(',')]?.length);
+  if(!groups[p.join(',')])throw Error('Missing preset');
+}
+console.log(Object.keys(groups).length,'bands',Object.values(groups).flat().length,'starts');
+fs.writeFileSync('dist/patterns.js','// Verified starting geometries by technique profile.\nParks.usePatterns('+JSON.stringify(groups,null,1)+');\n');

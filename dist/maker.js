@@ -1,6 +1,7 @@
-importScripts('engine.js?v=3','patterns.js');
-onmessage=({data:{level,target}})=>{
-  let board;
-  do { board=Parks.attempt(level,target); } while(!board);
-  postMessage(board);
+importScripts('engine.js?v=4','patterns.js?v=4');
+onmessage=({data:{profile,previous}})=>{
+  for(const board of Parks.generate(profile,previous)){
+    if(board){postMessage(board);return;}
+  }
+  postMessage(null);
 };

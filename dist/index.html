@@ -5,16 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#fff8e9">
 <title>Pawpatch • A cat logic puzzle</title>
-<meta name="description" content="Find the hidden cats, one per row, column and color. Play fresh, uniquely solvable puzzles at four difficulty levels.">
+<meta name="description" content="Find the hidden cats, one per row, column and color. Play fresh, uniquely solvable puzzles with four difficulty presets or a custom profile.">
 <link rel="icon" type="image/svg+xml" href="cat.svg">
 <link rel="preload" href="nunito.ttf" as="font" crossorigin>
-<link rel="stylesheet" href="style.css?v=3">
-<script src="engine.js?v=3" defer></script>
-<script src="patterns.js" defer></script>
-<script src="game.js?v=3" defer></script>
+<link rel="stylesheet" href="style.css?v=4">
+<script src="engine.js?v=4" defer></script>
+<script src="patterns.js?v=4" defer></script>
+<script src="game.js?v=4" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+  <symbol id="chevron" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
   <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3.1 3.1 0 1 1 4.6 2.7c-1.1.7-1.6 1.1-1.6 2.3M12 17h.01"/></symbol>
   <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4.5v15L7 15H3Z"/><path d="M15.8 9a5 5 0 0 1 0 6M18.8 5.8a9 9 0 0 1 0 12.4"/></symbol>
   <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4.5v15L7 15H3ZM16 10l5 5M21 10l-5 5"/></symbol>
@@ -69,14 +71,8 @@
           <button data-level="4" aria-pressed="false">Expert</button>
         </div>
         <div class="depthRow">
-          <button id="explain" aria-label="How effort score is measured" aria-haspopup="dialog">
-            <span id="metric">Effort score</span>
-            <svg class="icon" aria-hidden="true"><use href="#help"/></svg>
-          </button>
-          <div class="picker">
-            <select id="length" aria-labelledby="metric"><option value="0">Any score</option></select>
-            <svg viewBox="0 0 16 16" class="icon" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-          </div>
+          <button id="explain" aria-haspopup="dialog" disabled>Board stats<svg class="icon" aria-hidden="true"><use href="#help"/></svg></button>
+          <button id="customize" aria-haspopup="dialog" aria-label="Customize difficulty" disabled><svg class="icon" aria-hidden="true"><use href="#tune"/></svg><span id="customLabel">Customize</span></button>
         </div>
         <div class="tools">
           <button id="new" class="primary lift"><svg class="icon"><use href="#shuffle"/></svg>New puzzle</button>
@@ -98,12 +94,44 @@
     <button id="confirm" class="lift primary"></button>
   </div>
 </dialog>
+<template id="profileForm">
+  <div class="levels choosePreset" role="group" aria-label="Start from a preset">
+    <button data-preset="1">Easy</button>
+    <button data-preset="2">Medium</button>
+    <button data-preset="3">Hard</button>
+    <button data-preset="4">Expert</button>
+  </div>
+  <div class="dimensions">
+    <div class="dimension">
+      <label for="catsTarget">Placements</label>
+      <span class="picker"><select id="catsTarget" aria-describedby="catsHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
+      <span id="catsHelp">One cat per row sets the board size.</span>
+    </div>
+    <div class="dimension">
+      <label for="conflictTarget">Common conflicts</label>
+      <span class="picker"><select id="conflictTarget" aria-describedby="conflictHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
+      <span id="conflictHelp">One check rules out cells that conflict with every option in a row, column or color.</span>
+    </div>
+    <div class="dimension">
+      <label for="setTarget">Pairs &amp; triples</label>
+      <span class="picker"><select id="setTarget" aria-describedby="setHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
+      <span id="setHelp">Reserving two rows, columns or colors counts for 2 points. Three counts for 3.</span>
+    </div>
+    <div class="dimension">
+      <label for="proofTarget">Proof depth</label>
+      <span class="picker"><select id="proofTarget" aria-describedby="proofHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
+      <span id="proofHelp">Longest contradiction, including the trial cat and each forced cat that follows.</span>
+    </div>
+  </div>
+  <p id="profileHint" role="status"></p>
+  <button id="suggest" hidden>Use closest match</button>
+</template>
 <template id="guide">
   <p>Find one cat in every <b>row</b>, <b>column</b> and <b>colored region</b>. Cats can’t touch, even diagonally.</p>
   <div class="rule"><svg class="icon"><use href="#tap"/></svg><span><b>Tap or drag</b> to mark your notes. Start on a mark to erase. Notes never check the answer.</span></div>
   <div class="rule"><img src="cat.svg" alt=""><span><b>Double-tap or double-click</b> to look for a cat, even on a marked square.</span></div>
   <div class="rule"><svg class="icon"><use href="#wrong"/></svg><span>A <b>red cross</b> means no cat is there. Tap to clear it and keep playing.</span></div>
-  <p class="aboutDepth">On Medium and Hard, choose an effort score. On Expert, choose a proof depth. Tap the label to see how the solver rated your puzzle.</p>
+  <p class="aboutDepth">Choose a preset or tap <b>Customize</b> to adjust all four settings. <b>Board stats</b> shows how the solver rated your puzzle.</p>
   <p class="keyboard">Keyboard • Move with arrow keys, mark with Space and check with Enter. Undo with Ctrl or ⌘ + Z.</p>
 </template>
 </body>

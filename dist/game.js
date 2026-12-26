@@ -1,7 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const grid=$('#grid'), frame=$('#frame'), modal=$('#popup'), message=$('#message');
-const levels=['','Easy','Medium','Hard','Expert'];
 const palette=['#ffbcbd','#b7dfad','#b8d9fa','#ffe291','#d7c3f2','#ffc49d','#9fe1d9','#efbadd','#d9e994'];
 const drawIcon=(id,cls='')=>'<svg class="icon '+cls+'" aria-hidden="true"><use href="#'+id+'"/></svg>';
 const cat='<img alt="" draggable="false" src="cat.svg">';
@@ -98,100 +97,107 @@ function drawLines(){
   grid.querySelector('.linework')?.remove();
   grid.insertAdjacentHTML('beforeend','<svg aria-hidden="true" class="linework" viewBox="0 0 '+extent+' '+extent+'">'+path(thin,widthQuery.matches?1:1.25,.42)+path(thick,stroke,1)+'</svg>');
 }
-// Legacy round targets have different units. Keep the existing Expert
-// preference and give the two new score filters their own storage keys.
-function preferenceKey(level){
-  return level===4?'pawpatch.length.4':'pawpatch.effort.'+level;
+const names=['Custom','Easy','Medium','Hard','Expert'];
+const titleFor=profile=>names[Parks.presetId(profile)];
+const profileLabels=[
+  {6:'6 cats · 6×6',7:'7 cats · 7×7',8:'8 cats · 8×8',9:'9 cats · 9×9'},
+  {1:'1–3 checks',4:'4–6 checks',7:'7–9 checks',10:'10+ checks'},
+  {2:'2 pts',3:'3 pts',4:'4–5 pts',6:'6+ pts'},
+  {2:'2 steps',3:'3 steps',4:'4 steps',5:'5 steps',6:'6+ steps'}
+];
+const fieldNames=['Placements','Common conflicts','Pairs & triples','Proof depth'];
+const caption=(i,v)=>v===-1?'Any':v===0?'Off':profileLabels[i][v];
+const plural=(n,unit)=>n+' '+unit+(n===1?'':'s');
+function showProfile(profile,ready){
+  const id=Parks.presetId(profile);
+  document.querySelectorAll('[data-level]').forEach(btn=>btn.setAttribute('aria-pressed',+btn.dataset.level===id));
+  $('#customize').classList.toggle('custom',!id);
+  $('#customLabel').textContent=id?'Customize':'Custom';
+  $('#customize').disabled=$('#explain').disabled=!ready;
+  $('#customize').setAttribute('aria-label',id?'Customize difficulty':'Edit custom difficulty');
+  $('#size').textContent=ready?board.n+' × '+board.n:'…';
 }
-function targetFor(level){
-  if(level===1)return 0;
-  const value=Number(read(preferenceKey(level)));
-  return Parks.targets[level].includes(value)?value:0;
-}
-function filterLabel(level,target){
-  const proof=level===4;
-  if(!target)return proof?'Any depth':'Any score';
-  const options=Parks.targets[level],upper=options[options.indexOf(target)+1];
-  const range=!upper?target+'+':upper===target+1?String(target):
-    target===1?'≤'+(upper-1):target+'–'+(upper-1);
-  return range+(proof?' steps':range==='1'?' pt':' pts');
-}
-function measured(b){
-  if(b.level===1)return '';
-  if(b.level===4)return b.rating.depth+' steps';
-  const points=b.rating.effort.score;
-  return points+(points===1?' pt':' pts');
-}
-function metricName(level){
-  return level===4?'Proof depth':'Effort score';
-}
-function showMetric(level,target,current){
-  const picker=$('#length');
-  $('.depthRow').hidden=level===1;
-  picker.replaceChildren();
-  picker.disabled=$('#explain').disabled=level===1||!current;
-  if(level===1)return;
-  const label=metricName(level);
-  $('#metric').textContent=label;
-  $('#explain').setAttribute('aria-label','How '+label.toLowerCase()+' is measured');
-  for(const k of [0,...Parks.targets[level]]){
-    const caption=(k||target||!current)?filterLabel(level,k):'Any · '+measured(current);
-    picker.add(new Option(caption,String(k)));
+function editProfile(body){
+  body.append($('#profileForm').content.cloneNode(true));
+  const choices=[...body.querySelectorAll('select')];
+  const buttons=body.querySelectorAll('[data-preset]');
+  const apply=$('#confirm'),hint=$('#profileHint'),suggest=$('#suggest');
+  const initial=board.profile;
+  let draft=initial.slice();
+  function update(edited=-1){
+    const id=Parks.presetId(draft);
+    buttons.forEach((btn,i)=>btn.setAttribute('aria-pressed',i+1===id));
+    choices.forEach((select,i)=>select.value=String(draft[i]));
+    const possible=Parks.choices(draft).length>0;
+    const keep=Parks.matches(draft,board.rating);
+    apply.disabled=!possible;
+    apply.textContent=keep?'Apply':'New puzzle';
+    suggest.hidden=possible;
+    if(!possible){
+      const other=Parks.nearest(draft,edited);
+      const changes=other.flatMap((v,i)=>v===draft[i]?[]:[fieldNames[i]+' · '+caption(i,v)]);
+      hint.textContent='This combination isn’t available. Closest match changes '+changes.join(' and ')+'.';
+      suggest.onclick=()=>{draft=other;update();};
+    }else{
+      hint.textContent=(id?names[id]+' preset':'Custom profile')+' · '+
+        (keep?'This board fits. Your progress stays.':'Applies to a new board.');
+    }
   }
-  picker.value=String(target);
+  choices.forEach((select,i)=>{
+    for(const k of [...Parks.ranges[i],-1])select.add(new Option(caption(i,k),String(k)));
+    select.onchange=()=>{draft[i]=Number(select.value);update(i);};
+  });
+  buttons.forEach((btn,i)=>btn.onclick=()=>{draft=Parks.presets[i].slice();update();});
+  update();
+  return ()=>{
+    if(!Parks.choices(draft).length)return;
+    if(Parks.matches(draft,board.rating)){
+      board.profile=draft.slice();
+      showProfile(draft,true);
+      grid.setAttribute('aria-label',titleFor(draft)+', '+board.n+' by '+board.n+' puzzle');
+      save();message.textContent=titleFor(draft)+' profile applied. Current board kept.';
+    }else requestBoard(draft);
+  };
 }
 function explainMetric(body){
-  const {rating,level}=board;
-  const detail=(heading,description)=>{
-    const box=document.createElement('p');
-    const title=document.createElement('b');
-    title.textContent=heading;
-    box.append(title,' ',description);
-    body.append(box);
-  };
+  const {effort:e,values}=board.rating;
+  const {longest,runs,depths,proofWork,pairs,triples,singles}=e;
   body.classList.add('ratingText');
-  if(level===4){
-    detail('This board needs '+measured(board)+' at its hardest point.',
-      'The solver tries each possible cat when ordinary deductions stall. It uses the shortest contradiction available, then checks for ordinary deductions again.');
-    detail('What counts as a step?', 'Count the assumed cat, then each forced cat until a row, column or color runs out of spaces. An assumption followed by two forced cats takes three steps.');
-    detail('Proof lengths in solve order',rating.depths.join(' · ')+' steps. The longest sets the depth.');
+  const table=document.createElement('dl');
+  table.className='breakdown';
+  const line=(label,value)=>{
+    const a=document.createElement('dt'),b=document.createElement('dd');
+    a.textContent=label;b.textContent=value;table.append(a,b);
+  };
+  const detail=(label,value)=>{
+    const p=document.createElement('p'),b=document.createElement('b');
+    b.textContent=label;p.append(b,' ',value);body.append(p);
+  };
+  const measured=[plural(values[0],'cat'),plural(singles,'check'),values[2]+' pts',plural(e.peak,'step')];
+  fieldNames.forEach((label,i)=>line(label,values[i]?measured[i]:'None'));
+  body.append(table);
+  if(!e.score){
+    detail('Forced placements only','Each cat follows from a row, column or color with one position left.');
   }else{
-    const {singles,pairs,triples,longest,runs,score}=rating.effort;
-    const totals=document.createElement('dl');
-    totals.className='breakdown';
-    function line(label,points){
-      const k=document.createElement('dt'),v=document.createElement('dd');
-      k.textContent=label;
-      v.textContent=points+(points===1?' pt':' pts');
-      totals.append(k,v);
-    }
-    function checks(n,type,weight){
-      if(n)line(n+' '+type+(n===1?'':'s')+(weight===1?'':' × '+weight),n*weight);
-    }
-    checks(singles,'single check',1);
-    checks(pairs,'pair',2);
-    checks(triples,'triple',3);
-    line('Longest run ('+longest+(longest===1?' check)':' checks)'),longest-1);
-    line(levels[level]+' total',score);
-    body.append(totals);
-    detail('One check at a time',
-      'A single check of a row, column or color costs 1 point, however many cells it rules out.'+
-      (level===3?' When those checks stall, the solver looks for pairs (2 points) or triples (3 points).':''));
-    const sequence=runs.map(n=>n+(n===1?' check':' checks')).join(', then ');
-    detail('Runs on this board',
-      'The solver used '+sequence+'. Each run ends when a cat becomes certain. Forced cats are free. The longest run adds 1 point per check after the first.');
+    const work=[];
+    if(singles)work.push(plural(singles,'common conflict'));
+    if(pairs)work.push(plural(pairs,'pair'));
+    if(triples)work.push(plural(triples,'triple'));
+    if(proofWork)work.push(plural(proofWork,'proof step'));
+    detail('Reasoning effort · '+plural(e.score,'point'),work.join(', ')+'. Each conflict check costs 1 point, a pair 2, a triple 3 and each proof step 1. Forced cats are counted separately.');
+    if(depths.length)detail('Proof lengths',depths.join(' · ')+' steps. Each proof starts with a trial cat and counts forced placements until a contradiction.');
+    detail('Checks before a forced cat',runs.map(k=>plural(k,'check')).join(', then ')+'. Each proof counts as one check. The longest run adds '+plural(Math.max(0,longest-1),'point')+' for checks after the first.');
   }
   const note=document.createElement('p');
   note.className='ratingFoot';
-  note.textContent=level===4?'Choose Any depth to mix proof lengths. Your route may differ.':
-    'The solver compares routes and keeps the lowest score it finds. Choose Any score to mix all ranges.';
+  note.textContent='These numbers describe one solving route. You may find a different one.';
   body.append(note);
 }
 function render(){
-  const {n,z,level}=board;
+  const {n,z}=board;
   grid.replaceChildren();
   grid.style.setProperty('--n',n);
-  grid.setAttribute('aria-label',levels[level]+', '+n+' by '+n+' puzzle');
+  grid.setAttribute('aria-label',titleFor(board.profile)+', '+n+' by '+n+' puzzle');
   focusIndex=0;
   tiles=z.map((color,i)=>{
     const btn=document.createElement('button');
@@ -202,19 +208,20 @@ function render(){
   });
   marks.forEach((_,i)=>paint(i));
   drawLines();
-  $('#size').textContent=n+' × '+n;
-  showMetric(level,board.target,board);
-  document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level));
+  showProfile(board.profile,true);
   status();clock();
 }
 function install(b,fromSave=null){
-  // Regrade saved boards in place. A former round target is never a
-  // score target, even when those two numbers happen to coincide.
-  const oldRounds=b.level<4&&!b.rating?.effort;
-  if(fromSave||!b.rating)b.rating=Parks.analyze(Parks.prepare(b));
+  // Older saves had one target for a whole level. Retain the partition
+  // and every move, and initialize its new profile from the actual route.
+  if(fromSave||!b.rating)b.rating=Parks.analyze(b);
   if(!b.rating)throw Error('Unrated puzzle');
-  if(oldRounds||!b.target||Parks.band(b.rating)!==b.target)b.target=0;
-  if(b.level!==1)write(preferenceKey(b.level),String(b.target));
+  if(!Parks.choices(b.profile).length||!Parks.matches(b.profile,b.rating)){
+    b.profile=Parks.bands(b.rating.values);
+    if(!Parks.choices(b.profile).length)b.profile=[b.n,-1,-1,-1];
+  }
+  delete b.target;
+  b.level=b.rating.tier;
   board=b;loading=false;gesture=lastTap=null;active=!!fromSave?.active;
   elapsed=fromSave?.elapsed||0;runningFrom=null;
   marks=fromSave?.marks||Array(b.n*b.n).fill(0);
@@ -224,41 +231,50 @@ function install(b,fromSave=null){
   $('#new').disabled=false;
   grid.inert=false;
   render();save();
-  message.textContent=levels[b.level]+' puzzle ready.'+(b.level===1?'':' '+measured(b)+'.');
+  message.textContent=titleFor(b.profile)+' puzzle ready. '+b.n+' cats.';
 }
-function generate(level,target=targetFor(level)){
+function generate(profile){
+  if(!Parks.choices(profile).length)return;
   const id=++loadId;
   if(worker)worker.terminate();
   loading=true;clock();lastTap=null;
   grid.inert=true;
   if(board)status();
-  showMetric(level,target,null);
+  showProfile(profile,false);
   $('#new').disabled=$('#reset').disabled=$('#pauseBtn').disabled=true;
-  document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level));
   const show=()=>{if(loading&&id===loadId)$('.veil').hidden=false;};
   if(!board)show();else setTimeout(show,220);
+  const previous=board?Parks.canonical(board):'';
   function receive(b){
     if(id!==loadId)return;
-    if(board&&board.level===level&&b.z.every((v,i)=>b.z.indexOf(v)===board.z.indexOf(board.z[i]))){
-      generate(level,target);return;
+    if(b&&Parks.matches(profile,b.rating)){install(b);return;}
+    loading=false;
+    $('.veil').hidden=true;
+    if(board){
+      grid.inert=false;
+      $('#new').disabled=false;
+      render();
     }
-    install(b);
+    openDialog('unavailable',profile);
   }
-  // Use idle slices on browsers with workers disabled.
   function fallback(){
+    const attempts=Parks.generate(profile,previous);
     function chunk(){
       if(id!==loadId)return;
       const start=performance.now();
-      do{ const b=Parks.attempt(level,target); if(b){receive(b);return;} }while(performance.now()-start<12);
+      do{
+        const {done,value}=attempts.next();
+        if(done||value){receive(value);return;}
+      }while(performance.now()-start<12);
       setTimeout(chunk,0);
     }
     chunk();
   }
   try{
-    const w=worker=new Worker('maker.js?v=3');
+    const w=worker=new Worker('maker.js?v=4');
     w.onmessage=e=>{w.terminate();receive(e.data);};
     w.onerror=e=>{e.preventDefault();w.terminate();if(id===loadId)fallback();};
-    w.postMessage({level,target});
+    w.postMessage({profile,previous});
   }catch{fallback();}
 }
 function commit(changes){
@@ -379,31 +395,37 @@ function dismiss(){
   if(!modal.open)return;
   pending=null;modal.close();grid.classList.remove('conceal');clock();save();
 }
-function openDialog(kind,level=board?.level,target=board?.target||0){
+function openDialog(kind,profile=board?.profile){
   if(modal.open||gesture)return;
   lastTap=null;
+  const name=profile?titleFor(profile):'';
   const copy={
     rules:['How to play','','Got it'],
     pause:['Game paused','Your cats will wait for you.','Resume'],
     reset:['Restart puzzle?','Clear your notes, found cats and timer on this board.','Restart'],
-    change:['New '+levels[level]?.toLowerCase()+' puzzle?',(target?filterLabel(level,target)+' · ':'')+'This will replace your current board and progress.','New puzzle'],
-    rating:[metricName(board?.level),'','Got it'],
-    win:['All cats found!',[levels[board?.level],board&&measured(board),formatted(elapsed)].filter(Boolean).join(' · '),'Next puzzle']
+    change:['New '+name.toLowerCase()+' puzzle?','This will replace your current board and progress.','New puzzle'],
+    profile:['Difficulty profile','','Apply'],
+    rating:['Board stats','','Got it'],
+    unavailable:['No match found','Please try another profile. Your saved puzzle is unchanged.','Got it'],
+    win:['All cats found!',name+' · '+formatted(elapsed),'Next puzzle']
   }[kind];
+  modal.dataset.mode=kind;
   $('#heading').textContent=copy[0];
   const body=$('#bodyText');body.textContent=copy[1];
   body.classList.remove('ratingText');
   if(kind==='rating')explainMetric(body);
   if(kind==='rules')body.append($('#guide').content.cloneNode(true));
   if(kind==='pause')grid.classList.add('conceal');
-  $('#cancel').hidden=!['reset','change','win'].includes(kind);
+  $('#cancel').hidden=!['reset','change','win','profile'].includes(kind);
   $('#cancel').textContent=kind==='win'?'View board':'Cancel';
+  $('#confirm').disabled=false;
   $('#confirm').textContent=copy[2];
-  pending=()=>{
+  pending=kind==='profile'?editProfile(body):()=>{
     if(kind==='reset')install(board);
-    if(kind==='win'||kind==='change'){sfx('new');generate(level||board.level,target);}
+    if(kind==='win'||kind==='change'){sfx('new');generate(profile);}
   };
-  modal.showModal();clock();$('#confirm').focus({preventScroll:true});
+  modal.showModal();modal.scrollTop=0;clock();
+  (kind==='profile'?$('#close'):$('#confirm')).focus({preventScroll:true});
 }
 $('#close').onclick=$('#cancel').onclick=dismiss;
 modal.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
@@ -416,36 +438,23 @@ $('#rules').onclick=()=>openDialog('rules');
 $('#pauseBtn').onclick=()=>openDialog('pause');
 $('#undoBtn').onclick=undo;
 $('#reset').onclick=()=>{if(active&&!won)openDialog('reset');else install(board);};
-function requestBoard(level,target=targetFor(level)){
+function requestBoard(profile){
   if(gesture)return;
-  if(board&&!won&&marks.some(Boolean)&&!loading)openDialog('change',level,target);
-  else{sfx('new');generate(level,target);}
+  if(board&&!won&&marks.some(Boolean)&&!loading)openDialog('change',profile);
+  else{sfx('new');generate(profile);}
 }
 $('#explain').onclick=()=>openDialog('rating');
-$('#length').onchange=e=>{
-  if(!board||loading)return;
-  const next=Number(e.target.value);
-  e.target.value=String(board.target);
-  if(next===board.target)return;
-  // If the board already qualifies, keep the player's progress and just
-  // change the filter used by New puzzle and Next puzzle.
-  if(!next||Parks.band(board.rating)===next){
-    board.target=next;
-    write(preferenceKey(board.level),String(next));
-    showMetric(board.level,next,board);save();
-    message.textContent='Filter updated. Current board kept.';
-  }else requestBoard(board.level,next);
-};
-$('#new').onclick=()=>requestBoard(board.level,board.target);
+$('#customize').onclick=()=>openDialog('profile');
+$('#new').onclick=()=>requestBoard(board.profile);
 document.querySelectorAll('[data-level]').forEach(btn=>btn.onclick=()=>{
   const l=Number(btn.dataset.level);
-  if(board?.level!==l||loading||won)requestBoard(l);
+  if(!board||Parks.presetId(board.profile)!==l||loading||won)requestBoard(Parks.presets[l-1]);
 });
 let restored=false;
 try{
-  const stored=JSON.parse(read(KEY));
-  if(stored&&stored.board?.n===stored.board?.level+5&&stored.marks.length===stored.board.n**2){
-    install(stored.board,stored);restored=true;
+  const stored=JSON.parse(read(KEY)),b=stored?.board;
+  if(b&&Parks.ranges[0].includes(b.n)&&b.z?.length===b.n**2&&b.cats?.length===b.n&&stored.marks.length===b.n**2){
+    install(b,stored);restored=true;
   }
 }catch{}
-if(!restored)generate(2);
+if(!restored)generate(Parks.presets[1]);

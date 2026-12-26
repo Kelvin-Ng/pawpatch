@@ -3,8 +3,8 @@ const P=require('../dist/engine.js');
 global.Parks=P;
 require('../dist/patterns.js');
 const assert=require('node:assert/strict');
-function verify({n,z,cats,level,rating,target}){
-  assert.equal(level+5,n);
+function verify({n,z,cats,profile,rating}){
+  assert.equal(n*n,z.length);
   assert.equal(new Set(z).size,n);
   for(const label of new Set(z)){
     const a=new Set([z.indexOf(label)]);
@@ -25,32 +25,52 @@ function verify({n,z,cats,level,rating,target}){
   }
   visit(0,[],0,0);
   assert.deepEqual(answers,[cats]);
-  const analysis=P.analyze(P.prepare({n,z}));
-  assert.deepEqual(analysis,rating);
-  assert.equal(analysis.tier,level);
-  assert.equal(analysis.rounds,analysis.counts.reduce((x,y)=>x+y,0));
-  if(target)assert.equal(P.band(analysis),target);
-  if(level===2||level===3){
-    const {singles,pairs,triples,longest,runs,score}=rating.effort;
-    assert.equal(longest,Math.max(...runs));
-    assert.equal(runs.reduce((x,y)=>x+y,0),singles+pairs+triples);
-    assert.equal(score,singles+2*pairs+3*triples+longest-1);
-    assert.equal(pairs+triples>0,level===3);
-  }else assert.equal(rating.effort,null);
-  // Rotation and relabeling must preserve the entire score breakdown.
+  const analysis=P.analyze({n,z});
+  if(rating)assert.deepEqual(analysis,rating);
+  assert(P.matches(profile,analysis));
+  const {singles,pairs,triples,longest,runs,score,depths,peak,proofWork}=analysis.effort;
+  assert.equal(longest,Math.max(0,...runs));
+  assert.equal(runs.reduce((x,y)=>x+y,0),singles+pairs+triples+depths.length);
+  assert.equal(peak,Math.max(0,...depths));
+  assert.equal(proofWork,depths.reduce((a,b)=>a+b,0));
+  assert.equal(score,singles+2*pairs+3*triples+proofWork+Math.max(0,longest-1));
+  assert.deepEqual(analysis.values,[n,singles,2*pairs+3*triples,peak]);
+  if(!rating)return;
   const rotated=[];
   for(let i=0;i<n*n;i++)rotated[(i%n)*n+n-1-Math.floor(i/n)]=(z[i]+2)%n;
-  assert.deepEqual(P.analyze(P.prepare({n,z:rotated})),rating);
-  assert.equal(rating.depths.length,rating.counts[3]);
+  assert.deepEqual(P.analyze({n,z:rotated}),rating);
 }
-for(let level=1;level<=4;level++)for(const target of [0,...P.targets[level]]){
- const count=Number(process.argv[2]||15);
- const generated=new Set();let trials=0;let t=Date.now();
- while(generated.size<count){
-   if(++trials>50000)throw Error('Excessive generation time');
-   const b=P.attempt(level,target);if(!b)continue;
-   verify(b);generated.add(b.z.join(''));
-   if(process.argv.includes('--json'))console.log(JSON.stringify(b));
- }
- console.error('Level '+level+' target '+target+' passed '+count+' boards. '+trials+' trials in '+(Date.now()-t)+'ms');
+const all=P.choices([-1,-1,-1,-1]);
+if(process.argv.includes('--pool')){
+  let starters=0;
+  for(const {bands,seeds} of all){
+    const ids=new Set();
+    for(const s of seeds){
+      const b=P.fromSeed(s);
+      verify({...b,profile:bands});
+      ids.add(P.canonical(b));starters++;
+    }
+    assert(ids.size>=2);
+  }
+  console.log('All '+starters+' starters verified');
+}else{
+  const count=+process.argv[2]||1;
+  const profiles=[...P.presets,...all.map(x=>x.bands),[-1,4,-1,0],[-1,-1,-1,-1],[9,-1,-1,6]];
+  const times=[];
+  for(const profile of profiles){
+    let previous='';
+    for(let i=0;i<count;i++){
+      const start=Date.now();
+      let board;
+      for(const b of P.generate(profile,previous))if(b){board=b;break;}
+      assert(board,'Missing match for '+profile);
+      times.push(Date.now()-start);
+      assert.deepEqual(board.profile,profile);
+      assert.notEqual(P.canonical(board),previous);
+      previous=P.canonical(board);
+      verify(board);
+    }
+  }
+  times.sort((a,b)=>a-b);
+  console.log(all.length+' exact profiles, '+times.length+' boards verified. Median '+times[Math.floor(times.length*.5)]+' ms, p95 '+times[Math.floor(times.length*.95)]+' ms, max '+times.at(-1)+' ms');
 }
