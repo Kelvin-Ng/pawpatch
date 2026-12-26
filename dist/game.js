@@ -98,6 +98,64 @@ function drawLines(){
   grid.querySelector('.linework')?.remove();
   grid.insertAdjacentHTML('beforeend','<svg aria-hidden="true" class="linework" viewBox="0 0 '+extent+' '+extent+'">'+path(thin,widthQuery.matches?1:1.25,.42)+path(thick,stroke,1)+'</svg>');
 }
+// Targets control future generation. Each board also carries its actual,
+// independently measured rating. A mixed selection never imposes a target.
+function targetFor(level){
+  const value=Number(read('pawpatch.length.'+level));
+  return Parks.lengths[level].includes(value)?value:0;
+}
+function lengthLabel(level,target){
+  if(!target||!level)return 'Any length';
+  let text=String(target);
+  if((level===2||level===3)&&target===Parks.lengths[level][0])text='≤'+text;
+  if(level!==1&&target===Parks.lengths[level].at(-1))text+='+';
+  return text+(level===4?' steps':' rounds');
+}
+function measured(b){
+  return b.level===4?b.rating.depth+' steps':b.rating.rounds+' rounds';
+}
+function showLength(level,target,current){
+  const label=level===4?'Proof depth':'Solve length';
+  $('#metric').textContent=label;
+  $('#explain').setAttribute('aria-label','How '+label.toLowerCase()+' is measured');
+  const select=$('#length');
+  select.replaceChildren();
+  for(const k of [0,...Parks.lengths[level]]){
+    const label=(k||target||!current)?lengthLabel(level,k):'Any · '+measured(current);
+    select.add(new Option(label,String(k)));
+  }
+  select.value=String(target);
+  select.disabled=!current;
+  $('#explain').disabled=!current;
+}
+function explainLength(body){
+  const {rating,level}=board;
+  const detail=(heading,description)=>{
+    const box=document.createElement('p');
+    const title=document.createElement('b');
+    title.textContent=heading;
+    box.append(title,' ',description);
+    body.append(box);
+  };
+  body.classList.add('ratingText');
+  if(level===4){
+    detail('This board needs '+measured(board)+' at its hardest point.',
+      'The solver tries each possible cat when ordinary deductions stall. It uses the shortest contradiction available, then checks for ordinary deductions again.');
+    detail('What counts as a step?', 'Count the assumed cat, then each forced cat until a row, column or color runs out of spaces. An assumption followed by two forced cats takes three steps.');
+    detail('Proof lengths in solve order',rating.depths.join(' · ')+' steps.'+(rating.depths.length>1?' The longest sets the depth.':''));
+  }else{
+    const techniques=['','Every move follows from a row, column or color with just one possible cell left.','To make progress, the solver rules out cells that conflict with every possible position of another cat.','The solver also uses pairs or triples. For example, when two colors can only use two rows, those rows are reserved for those colors.'];
+    detail('This board takes '+measured(board)+'.',techniques[level]);
+    detail('What counts as a round?', 'The solver uses the simplest available rule everywhere it applies. Five deductions available at once count as one round. A deduction that needs the previous result starts a new round.');
+    const labels=['forced placements','common conflicts','pairs or triples'];
+    detail('Rounds by technique',rating.counts.slice(0,3).map((n,i)=>n?n+' for '+labels[i]:'').filter(Boolean).join(', ')+'.');
+  }
+  detail('Any length', 'Choose this to mix lengths. The number beside “Any” shows the length of your current board.');
+  const note=document.createElement('p');
+  note.className='ratingFoot';
+  note.textContent='These counts describe the solver’s reasoning. You may spot a different route.';
+  body.append(note);
+}
 function render(){
   const {n,z,level}=board;
   grid.replaceChildren();
@@ -114,32 +172,42 @@ function render(){
   marks.forEach((_,i)=>paint(i));
   drawLines();
   $('#size').textContent=n+' × '+n;
+  showLength(level,board.target,board);
   document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level));
   status();clock();
 }
 function install(b,fromSave=null){
+  // Upgrade boards saved before depth filters existed without changing a move.
+  if(!b.rating)b.rating=Parks.analyze(Parks.prepare(b));
+  if(!b.rating)throw Error('Unrated puzzle');
+  b.target??=0;
+  write('pawpatch.length.'+b.level,String(b.target));
   board=b;loading=false;gesture=lastTap=null;active=!!fromSave?.active;
   elapsed=fromSave?.elapsed||0;runningFrom=null;
   marks=fromSave?.marks||Array(b.n*b.n).fill(0);
   historyStack=fromSave?.history||[];
   won=b.cats.every(i=>marks[i]===2);
   $('.veil').hidden=true;
+  $('#new').disabled=false;
   grid.inert=false;
   render();save();
-  message.textContent=levels[b.level]+' puzzle ready.';
+  message.textContent=levels[b.level]+' puzzle ready. '+measured(b)+'.';
 }
-function generate(level){
+function generate(level,target=targetFor(level)){
   const id=++loadId;
   if(worker)worker.terminate();
   loading=true;clock();lastTap=null;
-  grid.inert=true;if(board)status();
+  grid.inert=true;
+  if(board)status();
+  showLength(level,target,null);
+  $('#new').disabled=$('#reset').disabled=$('#pauseBtn').disabled=true;
   document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level));
   const show=()=>{if(loading&&id===loadId)$('.veil').hidden=false;};
   if(!board)show();else setTimeout(show,220);
   function receive(b){
     if(id!==loadId)return;
     if(board&&board.level===level&&b.z.every((v,i)=>b.z.indexOf(v)===board.z.indexOf(board.z[i]))){
-      generate(level);return;
+      generate(level,target);return;
     }
     install(b);
   }
@@ -148,20 +216,16 @@ function generate(level){
     function chunk(){
       if(id!==loadId)return;
       const start=performance.now();
-      do{ const b=Parks.attempt(level); if(b){receive(b);return;} }while(performance.now()-start<12);
+      do{ const b=Parks.attempt(level,target); if(b){receive(b);return;} }while(performance.now()-start<12);
       setTimeout(chunk,0);
     }
-    if(typeof Parks!=='undefined'){chunk();return;}
-    const script=document.createElement('script');
-    script.src='engine.js';script.onload=chunk;
-    script.onerror=()=>{if(id===loadId){$('.veil').hidden=false;$('.veil').textContent='Couldn’t load the puzzle. Refresh to retry.';}};
-    document.head.append(script);
+    chunk();
   }
   try{
     const w=worker=new Worker('maker.js');
     w.onmessage=e=>{w.terminate();receive(e.data);};
     w.onerror=e=>{e.preventDefault();w.terminate();if(id===loadId)fallback();};
-    w.postMessage({level});
+    w.postMessage({level,target});
   }catch{fallback();}
 }
 function commit(changes){
@@ -282,18 +346,21 @@ function dismiss(){
   if(!modal.open)return;
   pending=null;modal.close();grid.classList.remove('conceal');clock();save();
 }
-function openDialog(kind,level){
+function openDialog(kind,level=board?.level,target=board?.target||0){
   if(modal.open||gesture)return;
   lastTap=null;
   const copy={
     rules:['How to play','','Got it'],
     pause:['Game paused','Your cats will wait for you.','Resume'],
     reset:['Restart puzzle?','Clear your notes, found cats and timer on this board.','Restart'],
-    change:['New '+levels[level]?.toLowerCase()+' puzzle?','This will replace your current board and progress.','New puzzle'],
-    win:['All cats found!',levels[board?.level]+' · '+board?.n+' cats · '+formatted(elapsed),'Next puzzle']
+    change:['New '+levels[level]?.toLowerCase()+' puzzle?',(target?lengthLabel(level,target)+' · ':'')+'This will replace your current board and progress.','New puzzle'],
+    rating:[board?.level===4?'Proof depth':'Solve length','','Got it'],
+    win:['All cats found!',levels[board?.level]+' · '+(board?measured(board):'')+' · '+formatted(elapsed),'Next puzzle']
   }[kind];
   $('#heading').textContent=copy[0];
   const body=$('#bodyText');body.textContent=copy[1];
+  body.classList.remove('ratingText');
+  if(kind==='rating')explainLength(body);
   if(kind==='rules')body.append($('#guide').content.cloneNode(true));
   if(kind==='pause')grid.classList.add('conceal');
   $('#cancel').hidden=!['reset','change','win'].includes(kind);
@@ -301,7 +368,7 @@ function openDialog(kind,level){
   $('#confirm').textContent=copy[2];
   pending=()=>{
     if(kind==='reset')install(board);
-    if(kind==='win'||kind==='change'){sfx('new');generate(level||board.level);}
+    if(kind==='win'||kind==='change'){sfx('new');generate(level||board.level,target);}
   };
   modal.showModal();clock();$('#confirm').focus({preventScroll:true});
 }
@@ -316,12 +383,27 @@ $('#rules').onclick=()=>openDialog('rules');
 $('#pauseBtn').onclick=()=>openDialog('pause');
 $('#undoBtn').onclick=undo;
 $('#reset').onclick=()=>{if(active&&!won)openDialog('reset');else install(board);};
-function requestBoard(level){
+function requestBoard(level,target=targetFor(level)){
   if(gesture)return;
-  if(board&&!won&&marks.some(Boolean))openDialog('change',level);
-  else{sfx('new');generate(level);}
+  if(board&&!won&&marks.some(Boolean)&&!loading)openDialog('change',level,target);
+  else{sfx('new');generate(level,target);}
 }
-$('#new').onclick=()=>requestBoard(board?.level||2);
+$('#explain').onclick=()=>openDialog('rating');
+$('#length').onchange=e=>{
+  if(!board||loading)return;
+  const next=Number(e.target.value);
+  e.target.value=String(board.target);
+  if(next===board.target)return;
+  // If the board already qualifies, keep the player's progress and just
+  // change the filter used by New puzzle and Next puzzle.
+  if(!next||Parks.band(board.rating)===next){
+    board.target=next;
+    write('pawpatch.length.'+board.level,String(next));
+    showLength(board.level,next,board);save();
+    message.textContent='Length preference updated. Current board kept.';
+  }else requestBoard(board.level,next);
+};
+$('#new').onclick=()=>requestBoard(board.level,board.target);
 document.querySelectorAll('[data-level]').forEach(btn=>btn.onclick=()=>{
   const l=Number(btn.dataset.level);
   if(board?.level!==l||loading||won)requestBoard(l);

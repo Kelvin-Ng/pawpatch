@@ -201,3 +201,77 @@ h2{margin:8px 0 10px;letter-spacing:-.04em;font-size:1.68rem;-webkit-text-stroke
   .levels button{font-size:.87rem;height:38px}
   .levels{background:#fffcf5}
 }
+
+/* Keep the puzzle and its length filter in the same view. */
+.depthRow{display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:12px}
+#explain{gap:5px;min-height:42px;font-size:.96rem;letter-spacing:-.014em}
+#explain .icon{width:17px;height:17px;color:var(--muted)}
+#explain:hover .icon{color:var(--ink)}
+.picker{position:relative;flex:0 1 49%;min-width:0}
+.picker select{appearance:none;-webkit-appearance:none;display:block;background:var(--paper);border:1.6px solid #ccbea8;border-radius:12px;height:40px;cursor:pointer;width:100%;color:var(--ink);padding:0 25px 0 10px;font:inherit;font-size:.9rem;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.picker select:focus-visible{outline:3px solid #206f9b;outline-offset:2px}
+.picker select:hover{background:#fff4d9;border-color:#a59076}
+.picker .icon{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:16px;height:16px;pointer-events:none}
+.tools{margin-top:15px}
+.panel{padding-top:32px;padding-bottom:23px}
+.levelTitle{margin:16px 0 8px}
+.stats{padding-bottom:15px}
+#bodyText.ratingText{text-align:left;font-size:.96rem}
+.ratingText p+p,.aboutDepth{margin-top:13px}
+.ratingFoot{padding-top:12px;border-top:2px dashed #e6daca;font-size:.89rem;color:var(--muted)}
+dialog:has(.ratingText) .portrait{width:50px}
+@media(min-width:881px) and (max-height:810px){
+  .panel{padding:26px 20px 20px;margin-top:106px}
+  .mascot{width:77%;left:11.5%;bottom:calc(100% - 21px)}
+  .levelTitle{margin-top:11px}
+  .stats{padding-bottom:11px}
+  .depthRow{margin-top:7px}
+  .tools{margin-top:10px;row-gap:11px}
+  main{padding-top:20px;padding-bottom:68px}
+}
+@media(max-width:880px){
+  .stats{padding-bottom:0}
+  .levelTitle{margin:0}
+  .depthRow{margin:7px 0 0;padding-inline:4px}
+  .picker select{height:43px;font-size:1rem;background:#fffdf7}
+  .picker{flex-basis:min(52%,177px)}
+  #explain{font-size:1rem;min-height:44px}
+  .tools{margin-top:9px}
+  #legend{margin:14px 0}
+  main{padding:6px 0 12px;max-width:min(100%,max(312px,100svh - 349px))}
+  .page{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+}
+@media(max-width:880px) and (max-height:745px){
+  main{padding:0;max-width:min(100%,max(283px,100svh - 303px))}
+  .depthRow{margin-top:4px}
+  #legend{margin:11px 0 9px}
+  .tools{margin-top:6px}
+}
+@media(max-width:360px){
+  .depthRow{padding-inline:1px}
+  .picker select{font-size:.91rem;padding-left:8px}
+  #explain{font-size:.92rem}
+}
+@media(max-width:345px) and (max-height:610px){
+  .stats{height:51px}
+  header{padding-top:6px}
+  main{max-width:min(100%,max(272px,100svh - 291px))}
+  .depthRow{margin-top:1px}
+  .picker select{height:38px}
+  .tools{margin-top:3px}
+  .page{padding-bottom:7px}
+  #legend{margin:8px 0}
+  #legend>span{font-size:.765rem}
+}
+@media(min-width:600px) and (max-height:525px) and (orientation:landscape){
+  .page{padding:0}
+  .stats{margin-bottom:161px}
+  .actions{margin-top:55px}
+  .depthRow{margin:3px 0 0;padding:0}
+  .picker select{height:39px;font-size:.85rem;padding-left:6px;padding-right:20px}
+  .picker .icon{right:4px}
+  #explain{font-size:.88rem;gap:3px}
+  #explain .icon{width:15px}
+  .tools{margin-top:7px}
+}
+#bodyText.ratingText b{display:block;margin-bottom:2px}

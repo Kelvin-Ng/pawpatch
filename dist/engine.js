@@ -5,7 +5,7 @@ const Parks = (() => {
   const choice = a => a[random(a.length)];
   const range = n => Array.from({length:n},(_,i)=>i);
   function shuffle(a){
-    for(let i=a.length-1;i;i--){
+    for(let i=a.length-1;i>0;i--){
       const j=random(i+1);
       [a[i],a[j]]=[a[j],a[i]];
     }
@@ -113,41 +113,76 @@ const Parks = (() => {
     return null;
   }
   // Independent human-style grader. No planted placement is passed in.
-  function rate(g){
+  function analyze(g){
     const {n,cells,row,col,z,groups}=g;
     const hits=cells.map(i=>cells.filter(j=>i!==j && (row[i]===row[j]||col[i]===col[j]||z[i]===z[j]||g.diag[i].includes(j))));
     const conflict=hits.map(a=>new Set(a));
     const live=new Set(cells);
-    let tier=1;
-    // Forced singles to a fixed point. An empty domain is a contradiction.
-    function singles(pool){
-      let changed;
-      do{
-        changed=false;
-        for(const group of groups){
-          let only=-1;
-          for(const i of group) if(pool.has(i)){
-            if(only>=0){only=-2;break;}
-            only=i;
+    const rounds=[];
+    // Breadth-first search over productive forced placements. A trial starts
+    // with one hypothetical cat. The first empty unit is a shortest proof.
+    // Ignore already propagated singles and merge identical candidate sets.
+    function shortestProofs(){
+      const frontier=[];
+      for(const i of live){
+        if(!hits[i].some(j=>live.has(j)))continue;
+        const pool=new Set(live);
+        for(const j of hits[i])pool.delete(j);
+        frontier.push({i,pool});
+      }
+      const seen=new Set(),ruledOut=new Set();
+      let layer=frontier;
+      for(let depth=1;layer.length;depth++){
+        const next=[];
+        for(const {i,pool} of layer){
+          if(ruledOut.has(i))continue;
+          const forced=new Set();
+          for(const group of groups){
+            let only=-1;
+            for(const j of group)if(pool.has(j)){
+              if(only>=0){only=-2;break;}
+              only=j;
+            }
+            if(only===-1){ruledOut.add(i);break;}
+            if(only>=0)forced.add(only);
           }
-          if(only===-1) return false;
-          if(only>=0) for(const j of hits[only]) if(pool.delete(j)) changed=true;
+          if(ruledOut.size)continue;
+          for(const j of forced){
+            const after=new Set(pool);
+            for(const k of hits[j])after.delete(k);
+            if(after.size===pool.size)continue;
+            const key=i+':'+Array.from(after).join(',');
+            if(seen.has(key))continue;
+            seen.add(key);
+            next.push({i,pool:after});
+          }
         }
-      }while(changed);
-      return true;
+        if(ruledOut.size)return {depth,ruledOut};
+        layer=next;
+      }
+      return null;
     }
+    // Within each round all deductions read exactly the same position.
+    // Never turn a scan through a list of cells into a chain of zero cost.
     while(live.size>n){
-      if(!singles(live)) return 0;
-      if(live.size===n) break;
       const domains=groups.map(a=>a.filter(i=>live.has(i)));
-      // An option attacked by every position of one unit is impossible.
-      tier=Math.max(tier,2);
+      if(domains.some(a=>!a.length))return null;
       const drop=new Set();
+      for(const a of domains) if(a.length===1){
+        for(const j of hits[a[0]])if(live.has(j))drop.add(j);
+      }
+      if(drop.size){
+        for(const i of drop)live.delete(i);
+        rounds.push({tier:1,removed:drop.size});
+        continue;
+      }
+      // An option attacked by every position of one unit is impossible.
+      let tier=2,depth=0;
       for(const a of domains){
         for(const j of hits[a[0]]) if(live.has(j)&&a.every(i=>conflict[i].has(j))) drop.add(j);
       }
       if(!drop.size){
-        tier=Math.max(tier,3);
+        tier=3;
         // Hall pairs and triples in every pair of unit families.
         const families=[row,col,z];
         for(let f=0;f<3;f++) for(let h=0;h<3;h++) if(f!==h){
@@ -169,29 +204,86 @@ const Parks = (() => {
       }
       if(!drop.size){
         tier=4;
-        for(const i of live){
-          const trial=new Set(live);
-          for(const j of hits[i]) trial.delete(j);
-          if(!singles(trial)) drop.add(i);
-        }
+        const result=shortestProofs();
+        if(!result)return null;
+        depth=result.depth;
+        for(const i of result.ruledOut)drop.add(i);
       }
-      if(!drop.size) return 0;
+      rounds.push({tier,depth,removed:drop.size});
       for(const i of drop)live.delete(i);
     }
-    return tier;
+    if(live.size!==n)return null;
+    const tier=Math.max(...rounds.map(r=>r.tier));
+    const depths=rounds.filter(r=>r.tier===4).map(r=>r.depth);
+    return {tier,rounds:rounds.length,depth:Math.max(0,...depths),depths,
+            counts:[1,2,3,4].map(t=>rounds.filter(r=>r.tier===t).length)};
   }
-  function attempt(level){
-    const n=level+5,board=grow(geometry(n),level);
-    const g=repair(board);
-    if(!g) return null;
+  function rate(g){return analyze(g)?.tier||0;}
+  // The endpoints of each range collect the lower and upper tails. A 0
+  // target mixes all lengths, retaining the original random mode.
+  const lengths=[[],[2,3,4,5],[4,5,6,7,8,9],[6,7,8,9,10,11],[2,3,4,5,6]];
+  function band(rating){
+    const keys=lengths[rating.tier],value=rating.tier===4?rating.depth:rating.rounds;
+    return Math.max(keys[0],Math.min(value,keys.at(-1)));
+  }
+  let patterns={};
+  function usePatterns(data){patterns=data;}
+  function fromSeed(s){
+    const cols=Array.from(s.slice(0,9),Number);
+    return {n:9,cats:cols.map((c,r)=>r*9+c),z:Array.from(s.slice(9),Number)};
+  }
+  // Long proofs are rare after unconstrained region growth. Perturb a
+  // previously generated partition near the requested depth, using actual
+  // boundary changes, not just colors or symmetries. Each edited cell is
+  // moved only once, contains no planted cat, and leaves its donor connected.
+  function reshape(seed){
+    const b=fromSeed(seed),{n,cats,z}=b;
+    const fixed=new Set(cats);
+    const count=2+random(6);
+    for(let k=0;k<count;k++){
+      const g=prepare(b),options=[];
+      for(const i of g.cells) if(!fixed.has(i)){
+        for(const j of g.step[i])if(z[i]!==z[j])options.push([i,z[j]]);
+      }
+      const move=shuffle(options).find(([i])=>canRemove(g,i));
+      if(!move)return null;
+      fixed.add(move[0]);z[move[0]]=move[1];
+    }
+    const flipX=random(2),flipY=random(2),transpose=random(2);
+    function transform(i){
+      let x=i%n,y=Math.floor(i/n);
+      if(flipX)x=n-1-x;
+      if(flipY)y=n-1-y;
+      return transpose?x*n+y:y*n+x;
+    }
+    const regions=[];
+    z.forEach((v,i)=>regions[transform(i)]=v);
+    return {n,z:regions,cats:cats.map(transform).sort((a,b)=>a-b)};
+  }
+  function attempt(level,target=0){
+    const n=level+5;
+    const guided=level===4&&target>=3&&patterns[target]?.length&&random(5)!==0;
+    let board,g;
+    if(guided){
+      let seeds=patterns[target];
+      if(target>3&&random(5)===0)seeds=patterns[target-1]||seeds;
+      board=reshape(choice(seeds));
+      if(!board)return null;
+      g=prepare(board);
+      if(alternative(g,new Set(board.cats)))return null;
+    }else{
+      board=grow(geometry(n),level);
+      g=repair(board);
+      if(!g)return null;
+    }
     const sizes=g.groups.slice(n*2).map(a=>a.length);
     if(Math.max(...sizes)>n*n*0.32 || sizes.filter(x=>x===1).length>(level===1?2:1))return null;
-    if(level===2&&Math.min(...sizes)===1) return null;
-    if(rate(g)!==level) return null;
-    // Assign a fresh color permutation, independent of the seed row.
+    if(level===2&&Math.min(...sizes)===1)return null;
+    const rating=analyze(g);
+    if(!rating||rating.tier!==level||(target&&band(rating)!==target))return null;
     const labels=shuffle(range(n));
-    return {n,z:board.z.map(k=>labels[k]),cats:board.cats,level};
+    return {n,z:board.z.map(k=>labels[k]),cats:board.cats,level,rating,target};
   }
-  return {attempt,prepare,rate,alternative,canRemove};
+  return {attempt,prepare,rate,analyze,alternative,canRemove,lengths,band,usePatterns,fromSeed};
 })();
 if(typeof module!=='undefined') module.exports=Parks;

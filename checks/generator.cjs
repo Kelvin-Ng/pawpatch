@@ -1,7 +1,9 @@
 'use strict';
 const P=require('../dist/engine.js');
+global.Parks=P;
+require('../dist/patterns.js');
 const assert=require('node:assert/strict');
-function verify({n,z,cats,level}){
+function verify({n,z,cats,level,rating,target}){
   assert.equal(level+5,n);
   assert.equal(new Set(z).size,n);
   for(const label of new Set(z)){
@@ -23,16 +25,25 @@ function verify({n,z,cats,level}){
   }
   visit(0,[],0,0);
   assert.deepEqual(answers,[cats]);
-  assert.equal(P.rate(P.prepare({n,z})),level);
+  const analysis=P.analyze(P.prepare({n,z}));
+  assert.deepEqual(analysis,rating);
+  assert.equal(analysis.tier,level);
+  assert.equal(analysis.rounds,analysis.counts.reduce((x,y)=>x+y,0));
+  if(target)assert.equal(P.band(analysis),target);
+  // A 90-degree rotation must not change a proof or the round count.
+  const rotated=[];
+  for(let i=0;i<n*n;i++)rotated[(i%n)*n+n-1-Math.floor(i/n)]=(z[i]+2)%n;
+  assert.deepEqual(P.analyze(P.prepare({n,z:rotated})),rating);
+  assert.equal(rating.depths.length,rating.counts[3]);
 }
-for(let level=1;level<=4;level++){
+for(let level=1;level<=4;level++)for(const target of [0,...P.lengths[level]]){
  const count=Number(process.argv[2]||15);
  const generated=new Set();let trials=0;let t=Date.now();
  while(generated.size<count){
    if(++trials>50000)throw Error('Excessive generation time');
-   const b=P.attempt(level);if(!b)continue;
+   const b=P.attempt(level,target);if(!b)continue;
    verify(b);generated.add(b.z.join(''));
    if(process.argv.includes('--json'))console.log(JSON.stringify(b));
  }
- console.error('Level '+level+' passed '+count+' boards. '+trials+' trials in '+(Date.now()-t)+'ms');
+ console.error('Level '+level+' target '+target+' passed '+count+' boards. '+trials+' trials in '+(Date.now()-t)+'ms');
 }

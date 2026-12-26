@@ -9,6 +9,8 @@
 <link rel="icon" type="image/svg+xml" href="cat.svg">
 <link rel="preload" href="nunito.ttf" as="font" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script src="engine.js" defer></script>
+<script src="patterns.js" defer></script>
 <script src="game.js" defer></script>
 </head>
 <body>
@@ -66,6 +68,16 @@
           <button data-level="3" aria-pressed="false">Hard</button>
           <button data-level="4" aria-pressed="false">Expert</button>
         </div>
+        <div class="depthRow">
+          <button id="explain" aria-label="How solve length is measured" aria-haspopup="dialog">
+            <span id="metric">Solve length</span>
+            <svg class="icon" aria-hidden="true"><use href="#help"/></svg>
+          </button>
+          <div class="picker">
+            <select id="length" aria-labelledby="metric"><option value="0">Any length</option></select>
+            <svg viewBox="0 0 16 16" class="icon" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+          </div>
+        </div>
         <div class="tools">
           <button id="new" class="primary lift"><svg class="icon"><use href="#shuffle"/></svg>New puzzle</button>
           <button id="undoBtn" class="lift" title="Undo" aria-label="Undo" disabled><svg class="icon"><use href="#undo"/></svg><span>Undo</span></button>
@@ -91,6 +103,7 @@
   <div class="rule"><svg class="icon"><use href="#tap"/></svg><span><b>Tap or drag</b> to mark your notes. Start on a mark to erase. Notes never check the answer.</span></div>
   <div class="rule"><img src="cat.svg" alt=""><span><b>Double-tap or double-click</b> to look for a cat, even on a marked square.</span></div>
   <div class="rule"><svg class="icon"><use href="#wrong"/></svg><span>A <b>red cross</b> means no cat is there. Tap to clear it and keep playing.</span></div>
+  <p class="aboutDepth">Choose a solve length or, on Expert, a proof depth. Tap its label to see how your board was rated.</p>
   <p class="keyboard">Keyboard • Move with arrow keys, mark with Space and check with Enter. Undo with Ctrl or ⌘ + Z.</p>
 </template>
 </body>
