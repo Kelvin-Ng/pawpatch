@@ -30,13 +30,20 @@ function verify({n,z,cats,level,rating,target}){
   assert.equal(analysis.tier,level);
   assert.equal(analysis.rounds,analysis.counts.reduce((x,y)=>x+y,0));
   if(target)assert.equal(P.band(analysis),target);
-  // A 90-degree rotation must not change a proof or the round count.
+  if(level===2||level===3){
+    const {singles,pairs,triples,longest,runs,score}=rating.effort;
+    assert.equal(longest,Math.max(...runs));
+    assert.equal(runs.reduce((x,y)=>x+y,0),singles+pairs+triples);
+    assert.equal(score,singles+2*pairs+3*triples+longest-1);
+    assert.equal(pairs+triples>0,level===3);
+  }else assert.equal(rating.effort,null);
+  // Rotation and relabeling must preserve the entire score breakdown.
   const rotated=[];
   for(let i=0;i<n*n;i++)rotated[(i%n)*n+n-1-Math.floor(i/n)]=(z[i]+2)%n;
   assert.deepEqual(P.analyze(P.prepare({n,z:rotated})),rating);
   assert.equal(rating.depths.length,rating.counts[3]);
 }
-for(let level=1;level<=4;level++)for(const target of [0,...P.lengths[level]]){
+for(let level=1;level<=4;level++)for(const target of [0,...P.targets[level]]){
  const count=Number(process.argv[2]||15);
  const generated=new Set();let trials=0;let t=Date.now();
  while(generated.size<count){

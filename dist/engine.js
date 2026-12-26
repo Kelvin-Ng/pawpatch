@@ -112,8 +112,102 @@ const Parks = (() => {
     }
     return null;
   }
+  // A check of one unit removes the intersection of its candidates'
+  // conflict sets. Only try reservations when single checks stall.
+  function deductions(g,live,domains,hits,conflict){
+    const moves=[];
+    for(const options of domains){
+      if(options.length<2)continue;
+      const cells=hits[options[0]].filter(j=>live.has(j)&&options.every(i=>conflict[i].has(j)));
+      if(cells.length)moves.push({cost:1,cells});
+    }
+    if(moves.length)return moves;
+    const {row,col,z,n,rows}=g;
+    const families=[row,col,z];
+    for(let f=0;f<3;f++)for(let h=0;h<3;h++)if(f!==h){
+      const src=families[f],dst=families[h];
+      const masks=rows.map(k=>domains[f*n+k].reduce((a,i)=>a|(1<<dst[i]),0));
+      const ids=rows.filter(k=>domains[f*n+k].length>1);
+      function reserve(a,b,c=-1){
+        const mask=masks[a]|masks[b]|(c<0?0:masks[c]),cost=c<0?2:3;
+        let m=mask,count=0;
+        while(m){m&=m-1;count++;}
+        if(count!==cost)return;
+        const cells=[];
+        for(const i of live)if((mask&(1<<dst[i]))&&src[i]!==a&&src[i]!==b&&src[i]!==c)cells.push(i);
+        if(cells.length)moves.push({cost,cells});
+      }
+      for(const a of ids)for(const b of ids)if(b>a){
+        reserve(a,b);
+        for(const c of ids)if(c>b)reserve(a,b,c);
+      }
+    }
+    return moves;
+  }
+
+  // A path uses one deduction at a time and takes forced cats for free.
+  // Minimize the total units checked plus the longest uninterrupted run
+  // beyond its first deduction. Compare counts on ties so the displayed
+  // breakdown is stable under rotation and relabeling.
+  function solveEffort(g,hits,conflict){
+    const {groups,cells,n}=g;
+    const seen=new Map();
+    let best;
+    function earlier(a,b){
+      for(const k of ['score','longest','triples','pairs','singles']){
+        if(a[k]!==b[k])return a[k]<b[k];
+      }
+      for(let i=0;i<a.runs.length;i++){
+        if(a.runs[i]!==b.runs[i])return a.runs[i]<b.runs[i];
+      }
+      return false;
+    }
+    function search(live,previous,run,stats){
+      let domains,found;
+      for(;;){
+        domains=groups.map(a=>a.filter(i=>live.has(i)));
+        const forced=new Set(domains.filter(a=>a.length===1).map(a=>a[0]));
+        found=forced.size;
+        const size=live.size;
+        for(const i of forced)for(const j of hits[i])live.delete(j);
+        if(size===live.size)break;
+      }
+      if(live.size===n){
+        if(!best||earlier(stats,best))best=stats;
+        return;
+      }
+      if(best&&stats.score>=best.score)return;
+      if(found>previous)run=0;
+      // Live cells are always a subsequence of the original row-major list.
+      const key=run+'/'+stats.longest+'/'+Array.from(live).join(',');
+      const old=seen.get(key);
+      if(old&&!earlier(stats,old))return;
+      seen.set(key,stats);
+      const moves=deductions(g,live,domains,hits,conflict);
+      moves.sort((a,b)=>a.cost-b.cost||b.cells.length-a.cells.length);
+      for(const {cost,cells} of moves){
+        const longest=Math.max(stats.longest,run+1);
+        const bonus=longest>stats.longest&&longest>1?1:0;
+        const score=stats.score+cost+bonus;
+        if(best&&score>best.score)continue;
+        const after=new Set(live);
+        for(const j of cells)after.delete(j);
+        const runs=stats.runs.slice();
+        if(run)runs[runs.length-1]++;
+        else runs.push(1);
+        const next={...stats,longest,score,runs};
+        if(cost===1)next.singles++;
+        else if(cost===2)next.pairs++;
+        else next.triples++;
+        search(after,found,run+1,next);
+      }
+    }
+    search(new Set(cells),0,0,{score:0,longest:0,singles:0,pairs:0,triples:0,runs:[]});
+    return best;
+  }
+
   // Independent human-style grader. No planted placement is passed in.
-  function analyze(g){
+  function analyze(g,expected=0){
     const {n,cells,row,col,z,groups}=g;
     const hits=cells.map(i=>cells.filter(j=>i!==j && (row[i]===row[j]||col[i]===col[j]||z[i]===z[j]||g.diag[i].includes(j))));
     const conflict=hits.map(a=>new Set(a));
@@ -162,8 +256,8 @@ const Parks = (() => {
       }
       return null;
     }
-    // Within each round all deductions read exactly the same position.
-    // Never turn a scan through a list of cells into a chain of zero cost.
+    // Batch propagation determines the technique tier and Expert proof
+    // depth only. Medium and Hard are scored separately, one check at a time.
     while(live.size>n){
       const domains=groups.map(a=>a.filter(i=>live.has(i)));
       if(domains.some(a=>!a.length))return null;
@@ -176,32 +270,9 @@ const Parks = (() => {
         rounds.push({tier:1,removed:drop.size});
         continue;
       }
-      // An option attacked by every position of one unit is impossible.
-      let tier=2,depth=0;
-      for(const a of domains){
-        for(const j of hits[a[0]]) if(live.has(j)&&a.every(i=>conflict[i].has(j))) drop.add(j);
-      }
-      if(!drop.size){
-        tier=3;
-        // Hall pairs and triples in every pair of unit families.
-        const families=[row,col,z];
-        for(let f=0;f<3;f++) for(let h=0;h<3;h++) if(f!==h){
-          const src=families[f],dst=families[h];
-          const masks=g.rows.map(k=>domains[f*n+k].reduce((a,i)=>a|(1<<dst[i]),0));
-          const ids=g.rows.filter(k=>domains[f*n+k].length>1);
-          function reserve(a,b,c=-1){
-            const mask=masks[a]|masks[b]|(c<0?0:masks[c]);
-            let m=mask,count=0;
-            while(m){m&=m-1;count++;}
-            if(count!==(c<0?2:3))return;
-            for(const i of live) if((mask&(1<<dst[i])) && src[i]!==a&&src[i]!==b&&src[i]!==c) drop.add(i);
-          }
-          for(const a of ids)for(const b of ids)if(b>a){
-            reserve(a,b);
-            for(const c of ids)if(c>b)reserve(a,b,c);
-          }
-        }
-      }
+      const moves=deductions(g,live,domains,hits,conflict);
+      let tier=moves[0]?.cost===1?2:3,depth=0;
+      for(const move of moves)for(const i of move.cells)drop.add(i);
       if(!drop.size){
         tier=4;
         const result=shortestProofs();
@@ -214,17 +285,23 @@ const Parks = (() => {
     }
     if(live.size!==n)return null;
     const tier=Math.max(...rounds.map(r=>r.tier));
+    if(expected&&tier!==expected)return null;
+    const effort=(tier===2||tier===3)?solveEffort(g,hits,conflict):null;
     const depths=rounds.filter(r=>r.tier===4).map(r=>r.depth);
-    return {tier,rounds:rounds.length,depth:Math.max(0,...depths),depths,
+    return {tier,effort,rounds:rounds.length,depth:Math.max(0,...depths),depths,
             counts:[1,2,3,4].map(t=>rounds.filter(r=>r.tier===t).length)};
   }
   function rate(g){return analyze(g)?.tier||0;}
-  // The endpoints of each range collect the lower and upper tails. A 0
-  // target mixes all lengths, retaining the original random mode.
-  const lengths=[[],[2,3,4,5],[4,5,6,7,8,9],[6,7,8,9,10,11],[2,3,4,5,6]];
+  // Inclusive lower bounds. All scores above the last cut share a band.
+  // Easy only has the mixed target (0). Expert still filters on proof depth.
+  const targets=[[],[],[1,2,3,4,5,7,10],[1,8,10,12,14,16,19],[2,3,4,5,6]];
   function band(rating){
-    const keys=lengths[rating.tier],value=rating.tier===4?rating.depth:rating.rounds;
-    return Math.max(keys[0],Math.min(value,keys.at(-1)));
+    const {tier,effort,depth}=rating;
+    if(tier===1)return 0;
+    const value=tier===4?depth:effort.score;
+    const options=targets[tier];
+    for(let i=options.length-1;i>0;i--)if(value>=options[i])return options[i];
+    return options[0];
   }
   let patterns={};
   function usePatterns(data){patterns=data;}
@@ -279,11 +356,11 @@ const Parks = (() => {
     const sizes=g.groups.slice(n*2).map(a=>a.length);
     if(Math.max(...sizes)>n*n*0.32 || sizes.filter(x=>x===1).length>(level===1?2:1))return null;
     if(level===2&&Math.min(...sizes)===1)return null;
-    const rating=analyze(g);
+    const rating=analyze(g,level);
     if(!rating||rating.tier!==level||(target&&band(rating)!==target))return null;
     const labels=shuffle(range(n));
     return {n,z:board.z.map(k=>labels[k]),cats:board.cats,level,rating,target};
   }
-  return {attempt,prepare,rate,analyze,alternative,canRemove,lengths,band,usePatterns,fromSeed};
+  return {attempt,prepare,rate,analyze,alternative,canRemove,targets,band,usePatterns,fromSeed};
 })();
 if(typeof module!=='undefined') module.exports=Parks;

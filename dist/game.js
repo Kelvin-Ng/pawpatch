@@ -98,37 +98,49 @@ function drawLines(){
   grid.querySelector('.linework')?.remove();
   grid.insertAdjacentHTML('beforeend','<svg aria-hidden="true" class="linework" viewBox="0 0 '+extent+' '+extent+'">'+path(thin,widthQuery.matches?1:1.25,.42)+path(thick,stroke,1)+'</svg>');
 }
-// Targets control future generation. Each board also carries its actual,
-// independently measured rating. A mixed selection never imposes a target.
-function targetFor(level){
-  const value=Number(read('pawpatch.length.'+level));
-  return Parks.lengths[level].includes(value)?value:0;
+// Legacy round targets have different units. Keep the existing Expert
+// preference and give the two new score filters their own storage keys.
+function preferenceKey(level){
+  return level===4?'pawpatch.length.4':'pawpatch.effort.'+level;
 }
-function lengthLabel(level,target){
-  if(!target||!level)return 'Any length';
-  let text=String(target);
-  if((level===2||level===3)&&target===Parks.lengths[level][0])text='≤'+text;
-  if(level!==1&&target===Parks.lengths[level].at(-1))text+='+';
-  return text+(level===4?' steps':' rounds');
+function targetFor(level){
+  if(level===1)return 0;
+  const value=Number(read(preferenceKey(level)));
+  return Parks.targets[level].includes(value)?value:0;
+}
+function filterLabel(level,target){
+  const proof=level===4;
+  if(!target)return proof?'Any depth':'Any score';
+  const options=Parks.targets[level],upper=options[options.indexOf(target)+1];
+  const range=!upper?target+'+':upper===target+1?String(target):
+    target===1?'≤'+(upper-1):target+'–'+(upper-1);
+  return range+(proof?' steps':range==='1'?' pt':' pts');
 }
 function measured(b){
-  return b.level===4?b.rating.depth+' steps':b.rating.rounds+' rounds';
+  if(b.level===1)return '';
+  if(b.level===4)return b.rating.depth+' steps';
+  const points=b.rating.effort.score;
+  return points+(points===1?' pt':' pts');
 }
-function showLength(level,target,current){
-  const label=level===4?'Proof depth':'Solve length';
+function metricName(level){
+  return level===4?'Proof depth':'Effort score';
+}
+function showMetric(level,target,current){
+  const picker=$('#length');
+  $('.depthRow').hidden=level===1;
+  picker.replaceChildren();
+  picker.disabled=$('#explain').disabled=level===1||!current;
+  if(level===1)return;
+  const label=metricName(level);
   $('#metric').textContent=label;
   $('#explain').setAttribute('aria-label','How '+label.toLowerCase()+' is measured');
-  const select=$('#length');
-  select.replaceChildren();
-  for(const k of [0,...Parks.lengths[level]]){
-    const label=(k||target||!current)?lengthLabel(level,k):'Any · '+measured(current);
-    select.add(new Option(label,String(k)));
+  for(const k of [0,...Parks.targets[level]]){
+    const caption=(k||target||!current)?filterLabel(level,k):'Any · '+measured(current);
+    picker.add(new Option(caption,String(k)));
   }
-  select.value=String(target);
-  select.disabled=!current;
-  $('#explain').disabled=!current;
+  picker.value=String(target);
 }
-function explainLength(body){
+function explainMetric(body){
   const {rating,level}=board;
   const detail=(heading,description)=>{
     const box=document.createElement('p');
@@ -142,18 +154,37 @@ function explainLength(body){
     detail('This board needs '+measured(board)+' at its hardest point.',
       'The solver tries each possible cat when ordinary deductions stall. It uses the shortest contradiction available, then checks for ordinary deductions again.');
     detail('What counts as a step?', 'Count the assumed cat, then each forced cat until a row, column or color runs out of spaces. An assumption followed by two forced cats takes three steps.');
-    detail('Proof lengths in solve order',rating.depths.join(' · ')+' steps.'+(rating.depths.length>1?' The longest sets the depth.':''));
+    detail('Proof lengths in solve order',rating.depths.join(' · ')+' steps. The longest sets the depth.');
   }else{
-    const techniques=['','Every move follows from a row, column or color with just one possible cell left.','To make progress, the solver rules out cells that conflict with every possible position of another cat.','The solver also uses pairs or triples. For example, when two colors can only use two rows, those rows are reserved for those colors.'];
-    detail('This board takes '+measured(board)+'.',techniques[level]);
-    detail('What counts as a round?', 'The solver uses the simplest available rule everywhere it applies. Five deductions available at once count as one round. A deduction that needs the previous result starts a new round.');
-    const labels=['forced placements','common conflicts','pairs or triples'];
-    detail('Rounds by technique',rating.counts.slice(0,3).map((n,i)=>n?n+' for '+labels[i]:'').filter(Boolean).join(', ')+'.');
+    const {singles,pairs,triples,longest,runs,score}=rating.effort;
+    const totals=document.createElement('dl');
+    totals.className='breakdown';
+    function line(label,points){
+      const k=document.createElement('dt'),v=document.createElement('dd');
+      k.textContent=label;
+      v.textContent=points+(points===1?' pt':' pts');
+      totals.append(k,v);
+    }
+    function checks(n,type,weight){
+      if(n)line(n+' '+type+(n===1?'':'s')+(weight===1?'':' × '+weight),n*weight);
+    }
+    checks(singles,'single check',1);
+    checks(pairs,'pair',2);
+    checks(triples,'triple',3);
+    line('Longest run ('+longest+(longest===1?' check)':' checks)'),longest-1);
+    line(levels[level]+' total',score);
+    body.append(totals);
+    detail('One check at a time',
+      'A single check of a row, column or color costs 1 point, however many cells it rules out.'+
+      (level===3?' When those checks stall, the solver looks for pairs (2 points) or triples (3 points).':''));
+    const sequence=runs.map(n=>n+(n===1?' check':' checks')).join(', then ');
+    detail('Runs on this board',
+      'The solver used '+sequence+'. Each run ends when a cat becomes certain. Forced cats are free. The longest run adds 1 point per check after the first.');
   }
-  detail('Any length', 'Choose this to mix lengths. The number beside “Any” shows the length of your current board.');
   const note=document.createElement('p');
   note.className='ratingFoot';
-  note.textContent='These counts describe the solver’s reasoning. You may spot a different route.';
+  note.textContent=level===4?'Choose Any depth to mix proof lengths. Your route may differ.':
+    'The solver compares routes and keeps the lowest score it finds. Choose Any score to mix all ranges.';
   body.append(note);
 }
 function render(){
@@ -172,16 +203,18 @@ function render(){
   marks.forEach((_,i)=>paint(i));
   drawLines();
   $('#size').textContent=n+' × '+n;
-  showLength(level,board.target,board);
+  showMetric(level,board.target,board);
   document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level));
   status();clock();
 }
 function install(b,fromSave=null){
-  // Upgrade boards saved before depth filters existed without changing a move.
-  if(!b.rating)b.rating=Parks.analyze(Parks.prepare(b));
+  // Regrade saved boards in place. A former round target is never a
+  // score target, even when those two numbers happen to coincide.
+  const oldRounds=b.level<4&&!b.rating?.effort;
+  if(fromSave||!b.rating)b.rating=Parks.analyze(Parks.prepare(b));
   if(!b.rating)throw Error('Unrated puzzle');
-  b.target??=0;
-  write('pawpatch.length.'+b.level,String(b.target));
+  if(oldRounds||!b.target||Parks.band(b.rating)!==b.target)b.target=0;
+  if(b.level!==1)write(preferenceKey(b.level),String(b.target));
   board=b;loading=false;gesture=lastTap=null;active=!!fromSave?.active;
   elapsed=fromSave?.elapsed||0;runningFrom=null;
   marks=fromSave?.marks||Array(b.n*b.n).fill(0);
@@ -191,7 +224,7 @@ function install(b,fromSave=null){
   $('#new').disabled=false;
   grid.inert=false;
   render();save();
-  message.textContent=levels[b.level]+' puzzle ready. '+measured(b)+'.';
+  message.textContent=levels[b.level]+' puzzle ready.'+(b.level===1?'':' '+measured(b)+'.');
 }
 function generate(level,target=targetFor(level)){
   const id=++loadId;
@@ -199,7 +232,7 @@ function generate(level,target=targetFor(level)){
   loading=true;clock();lastTap=null;
   grid.inert=true;
   if(board)status();
-  showLength(level,target,null);
+  showMetric(level,target,null);
   $('#new').disabled=$('#reset').disabled=$('#pauseBtn').disabled=true;
   document.querySelectorAll('[data-level]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.level)===level));
   const show=()=>{if(loading&&id===loadId)$('.veil').hidden=false;};
@@ -222,7 +255,7 @@ function generate(level,target=targetFor(level)){
     chunk();
   }
   try{
-    const w=worker=new Worker('maker.js');
+    const w=worker=new Worker('maker.js?v=3');
     w.onmessage=e=>{w.terminate();receive(e.data);};
     w.onerror=e=>{e.preventDefault();w.terminate();if(id===loadId)fallback();};
     w.postMessage({level,target});
@@ -353,14 +386,14 @@ function openDialog(kind,level=board?.level,target=board?.target||0){
     rules:['How to play','','Got it'],
     pause:['Game paused','Your cats will wait for you.','Resume'],
     reset:['Restart puzzle?','Clear your notes, found cats and timer on this board.','Restart'],
-    change:['New '+levels[level]?.toLowerCase()+' puzzle?',(target?lengthLabel(level,target)+' · ':'')+'This will replace your current board and progress.','New puzzle'],
-    rating:[board?.level===4?'Proof depth':'Solve length','','Got it'],
-    win:['All cats found!',levels[board?.level]+' · '+(board?measured(board):'')+' · '+formatted(elapsed),'Next puzzle']
+    change:['New '+levels[level]?.toLowerCase()+' puzzle?',(target?filterLabel(level,target)+' · ':'')+'This will replace your current board and progress.','New puzzle'],
+    rating:[metricName(board?.level),'','Got it'],
+    win:['All cats found!',[levels[board?.level],board&&measured(board),formatted(elapsed)].filter(Boolean).join(' · '),'Next puzzle']
   }[kind];
   $('#heading').textContent=copy[0];
   const body=$('#bodyText');body.textContent=copy[1];
   body.classList.remove('ratingText');
-  if(kind==='rating')explainLength(body);
+  if(kind==='rating')explainMetric(body);
   if(kind==='rules')body.append($('#guide').content.cloneNode(true));
   if(kind==='pause')grid.classList.add('conceal');
   $('#cancel').hidden=!['reset','change','win'].includes(kind);
@@ -398,9 +431,9 @@ $('#length').onchange=e=>{
   // change the filter used by New puzzle and Next puzzle.
   if(!next||Parks.band(board.rating)===next){
     board.target=next;
-    write('pawpatch.length.'+board.level,String(next));
-    showLength(board.level,next,board);save();
-    message.textContent='Length preference updated. Current board kept.';
+    write(preferenceKey(board.level),String(next));
+    showMetric(board.level,next,board);save();
+    message.textContent='Filter updated. Current board kept.';
   }else requestBoard(board.level,next);
 };
 $('#new').onclick=()=>requestBoard(board.level,board.target);

@@ -216,7 +216,7 @@ h2{margin:8px 0 10px;letter-spacing:-.04em;font-size:1.68rem;-webkit-text-stroke
 .panel{padding-top:32px;padding-bottom:23px}
 .levelTitle{margin:16px 0 8px}
 .stats{padding-bottom:15px}
-#bodyText.ratingText{text-align:left;font-size:.96rem}
+#bodyText.ratingText{text-align:left;font-size:1rem}
 .ratingText p+p,.aboutDepth{margin-top:13px}
 .ratingFoot{padding-top:12px;border-top:2px dashed #e6daca;font-size:.89rem;color:var(--muted)}
 dialog:has(.ratingText) .portrait{width:50px}
@@ -275,3 +275,8 @@ dialog:has(.ratingText) .portrait{width:50px}
   .tools{margin-top:7px}
 }
 #bodyText.ratingText b{display:block;margin-bottom:2px}
+.breakdown{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;background:#fff4d9;color:var(--ink);padding:12px 15px;border-radius:14px;margin:0 0 14px;font-variant-numeric:tabular-nums}
+.breakdown dd{margin:0;text-align:right}
+.breakdown :nth-last-child(-n+2){margin-top:3px;-webkit-text-stroke:.45px}
+#popup{overflow-y:auto}
+#explain{white-space:nowrap}
