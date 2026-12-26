@@ -311,3 +311,47 @@ dialog:has(.ratingText) .portrait{width:50px}
   #popup[data-mode=profile] #modalActions{gap:7px}
   #popup[data-mode=profile] .levels button{font-size:.85rem}
 }
+
+/* The solver changes only cells carrying the high-contrast blue outline. */
+.square.assisted:after{content:"";position:absolute;inset:6%;border:clamp(2px,.31vw,4px) solid #134fa6;border-radius:17%;box-shadow:0 0 0 1.5px #fffdf5,inset 0 0 0 1.5px #fffdf5;pointer-events:none;animation:focusStep .4s ease-out}
+.square.assisted .note{color:#0c408e;stroke-width:3}
+@keyframes focusStep{from{background:#fff9;transform:scale(.75)}to{transform:scale(1)}}
+.tools{grid-template-columns:1.28fr 1fr 1.1fr;column-gap:9px}
+.tools .primary{grid-column:1/-1}
+.tools button:not(.primary){gap:5px;font-size:.94rem;letter-spacing:-.02em}
+.tools button:not(.primary) .icon{width:19px;height:19px}
+#stepBtn:enabled{--shade:#91bfdd;background:#c5e6ff}
+#stepBtn:enabled:hover{background:#d9f0ff}
+#legend.showStep>span:not(#thinking){display:none}
+#legend.showStep{gap:0}
+#thinking,#reason{color:#133f76}
+#reason{position:relative;letter-spacing:-.01em;gap:10px;text-align:left}
+#reason:after{content:"";position:absolute;inset:-10px -5px}
+#reason .why{background:#d9eeff;border:1.5px solid #5284af;border-radius:12px;padding:1px 9px;white-space:nowrap}
+#reason:hover .why{background:#bedfff}
+#popup[data-mode=reason] .portrait{width:43px}
+.changedList{color:#134f97}
+@media (max-width:880px),(max-height:525px) and (orientation:landscape){
+  .tools{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 46px 46px;column-gap:8px}
+  .tools .primary{grid-column:auto;font-size:.96rem;gap:5px}
+  .tools .primary .icon{width:19px}
+  .tools button:not(.primary){font-size:.96rem}
+  #legend.showStep{min-height:1.33em}
+  #reason{font-size:clamp(.86rem,3.7vw,1rem);gap:7px}
+  #reason .why{padding:0 7px}
+}
+@media(max-width:375px),(max-width:880px) and (max-height:665px),(max-height:525px) and (orientation:landscape){
+  .tools{column-gap:6px;grid-template-columns:1.18fr 1fr 42px 42px}
+  .tools .primary,.tools button:not(.primary){font-size:.91rem}
+  .tools .primary .icon{display:none}
+  .tools #stepBtn .icon{display:none}
+  .tools .primary{letter-spacing:-.03em;font-size:.88rem}
+  .tools button{white-space:nowrap}
+  #reason{gap:4px;font-size:.825rem}
+}
+@media(min-width:600px) and (max-height:525px) and (orientation:landscape){
+  #legend.showStep{display:flex;position:static;grid-row:2;grid-column:2;align-self:end;justify-content:center;margin:0 0 6px}
+  #reason{font-size:.83rem}
+  #legend.showStep{padding:0 2px}
+  .tools{grid-template-columns:1.24fr 1fr 41px 41px}
+}

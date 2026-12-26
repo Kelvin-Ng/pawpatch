@@ -65,14 +65,15 @@ function begin(){if(!active){active=true;clock();}}
 setInterval(tick,250);
 function save(){
   if(!board||loading) return;
-  write(KEY,JSON.stringify({board,marks,history:historyStack,elapsed:timeNow(),active}));
+  write(KEY,JSON.stringify({board,marks,stepInfo,history:historyStack,elapsed:timeNow(),active}));
 }
 document.addEventListener('visibilitychange',()=>{clock();save();});
 window.addEventListener('pagehide',save);
 function status(){
   const found=marks.filter(x=>x===2).length;
   $('#count').textContent=found+' / '+board.n;
-  $('#undoBtn').disabled=loading||!historyStack.length||won;
+  $('#undoBtn').disabled=loading||!historyStack.length||(won&&!stepInfo);
+  $('#stepBtn').disabled=loading||won||!!planning;
   $('#pauseBtn').disabled=won||loading;
   $('#reset').disabled=loading;
 }
@@ -214,6 +215,7 @@ function render(){
   marks.forEach((_,i)=>paint(i));
   drawLines();
   showProfile(board.profile,true);
+  highlight();
   status();clock();
 }
 function install(b,fromSave=null){
@@ -230,6 +232,7 @@ function install(b,fromSave=null){
   }
   delete b.target;
   b.level=b.rating.tier;
+  stopPlanning();route=null;stepInfo=fromSave?.stepInfo||null;
   board=b;loading=false;gesture=lastTap=null;active=!!fromSave?.active;
   elapsed=fromSave?.elapsed||0;runningFrom=null;
   marks=fromSave?.marks||Array(b.n*b.n).fill(0);
@@ -243,6 +246,7 @@ function install(b,fromSave=null){
 }
 function generate(profile){
   if(!Parks.choices(profile).length)return;
+  stopPlanning();
   const id=++loadId;
   if(worker)worker.terminate();
   loading=true;clock();lastTap=null;
@@ -279,10 +283,140 @@ function generate(profile){
     chunk();
   }
   try{
-    const w=worker=new Worker('maker.js?v=5');
+    const w=worker=new Worker('maker.js?v=6');
     w.onmessage=e=>{w.terminate();receive(e.data);};
     w.onerror=e=>{e.preventDefault();w.terminate();if(id===loadId)fallback();};
     w.postMessage({profile,previous});
+  }catch{fallback();}
+}
+// Keep a route only while the board and every mark still match the exact
+// state it starts from. Editing or undoing cancels any pending computation.
+let planning=null,route=null,stepInfo=null;
+const locationOf=i=>'R'+(Math.floor(i/board.n)+1)+'C'+(i%board.n+1);
+const colorNames=['rose','green','blue','yellow','purple','peach','teal','pink','lime'];
+function unitName(u){
+  const {n}=board;
+  if(u<n)return 'row '+(u+1);
+  if(u<2*n)return 'column '+(u-n+1);
+  return 'the '+colorNames[u-2*n]+' group';
+}
+const stepTitles={place:'Forced cat',common:'Common conflict',pair:'Pair',triple:'Triple',proof:'Contradiction',repair:'Note corrected'};
+function summaryOf({kind,cells}){
+  const at=locationOf(cells[0]);
+  if(kind==='place')return (won?'All cats found!':'Forced cat')+' · '+at;
+  if(kind==='repair')return 'Note cleared · '+at;
+  if(kind==='proof')return 'Contradiction · '+at;
+  return stepTitles[kind]+' · '+cells.length+' crossed out';
+}
+function describeStep(body){
+  const {kind,cells,unit,options,sources,targets,chain,causes,empty,remaining}=stepInfo;
+  const first=locationOf(cells[0]);
+  const join=items=>items.length<2?items[0]:items.slice(0,-1).join(', ')+' and '+items.at(-1);
+  const paragraph=(text,cls='')=>{
+    const p=document.createElement('p');
+    p.className=cls;p.textContent=text;body.append(p);
+  };
+  body.classList.add('ratingText');
+  if(kind==='repair'){
+    paragraph('The note at '+first+' ruled out the only valid solution. I cleared just that note and left the square empty.');
+  }else if(kind==='place'){
+    paragraph('Only '+first+' was still possible in '+unitName(unit)+', so the cat goes there. Your other notes stay as they were.');
+  }else{
+    if(kind==='common'){
+      paragraph('The only choices for '+unitName(unit)+' are '+join(options.map(locationOf))+'.');
+      const {groups}=Parks.prepare(board);
+      const shared=groups.findIndex(a=>[...options,...cells].every(i=>a.includes(i)));
+      if(shared>=0){
+        paragraph('Every choice uses '+unitName(shared)+', so no other cat can go there.');
+      }else{
+        paragraph('A cat in any highlighted square would block all of those choices by sharing a row, column or color, or by touching them diagonally.');
+      }
+    }else if(kind==='proof'){
+      paragraph('Suppose there were a cat at '+first+'.');
+      for(let j=1;j<chain.length;j++){
+        paragraph('Then '+locationOf(chain[j])+' is the only option in '+unitName(causes[j])+'.');
+      }
+      paragraph('That leaves no place for a cat in '+unitName(empty)+'. The trial at '+first+' must be wrong.');
+    }else{
+      paragraph('The cats in '+join(sources.map(unitName))+' must occupy '+join(targets.map(unitName))+'. That reserves all '+sources.length+' places for those cats, ruling out the highlighted squares.');
+    }
+    paragraph('Crossed out '+join(cells.map(locationOf))+'.','changedList');
+  }
+  paragraph(remaining?plural(remaining,'step')+' left on this route. Each press places one cat, makes one deduction or clears one conflicting note. The solver uses the shortest contradictions only when direct deductions run out.':'This was the final step. All cats found!','ratingFoot');
+}
+function showStep(){
+  $('#legend').classList.toggle('showStep',!!(planning||stepInfo));
+  $('#thinking').hidden=!planning;
+  $('#reason').hidden=!!planning||!stepInfo;
+  $('#stepSummary').textContent=stepInfo?summaryOf(stepInfo):'';
+  $('#stepBtn').disabled=loading||won||!!planning;
+  $('#stepBtn').setAttribute('aria-busy',String(!!planning));
+}
+function stopPlanning(){
+  if(!planning)return;
+  planning.worker?.terminate();
+  planning=null;
+  showStep();
+}
+function clearStep(){
+  stopPlanning();
+  if(!stepInfo)return;
+  for(const i of stepInfo.cells){
+    tiles[i].classList.remove('assisted');
+    tiles[i].removeAttribute('aria-description');
+  }
+  stepInfo=null;
+  showStep();
+}
+function highlight(){
+  if(stepInfo)for(const i of stepInfo.cells){
+    tiles[i].classList.add('assisted');
+    tiles[i].setAttribute('aria-description','Changed by the last solver step');
+  }
+  showStep();
+}
+function takeStep(){
+  if(loading||planning||won||gesture||modal.open||!board)return;
+  lastTap=null;begin();
+  const job=planning={board,state:marks.join('')};
+  showStep();
+  function apply(steps){
+    if(planning!==job)return;
+    stopPlanning();
+    if(job.board!==board||job.state!==marks.join('')||loading||won||gesture||modal.open)return;
+    if(!steps?.length){openDialog('noStep');return;}
+    const move=steps[0];
+    const value=move.kind==='repair'?0:move.kind==='place'?2:1;
+    clearStep();
+    const changes=move.cells.map(i=>[i,marks[i]]);
+    for(const i of move.cells){marks[i]=value;paint(i);}
+    stepInfo={...move,remaining:steps.length-1};
+    route={board,state:marks.join(''),steps:steps.slice(1)};
+    won=marks.filter(x=>x===2).length===board.n;
+    highlight();clock();commit(changes);
+    const positions=summaryOf(move).includes(locationOf(move.cells[0]))?'':' '+move.cells.map(locationOf).join(', ')+'.';
+    message.textContent=summaryOf(move)+'.'+positions+' Choose Why for details.';
+    sfx(['erase','mark','cat'][value]);
+  }
+  if(route?.board===board&&route.state===job.state){
+    apply(route.steps);
+    return;
+  }
+  const input={n:board.n,z:board.z,marks:marks.slice()};
+  function fallback(){
+    job.worker?.terminate();
+    setTimeout(()=>{
+      if(job!==planning)return;
+      let steps;
+      try{steps=StepSolver.plan(input,input.marks);}catch{steps=null;}
+      apply(steps);
+    },0);
+  }
+  try{
+    const w=job.worker=new Worker('step-worker.js?v=6');
+    w.onmessage=e=>apply(e.data);
+    w.onerror=e=>{e.preventDefault();fallback();};
+    w.postMessage(input);
   }catch{fallback();}
 }
 function commit(changes){
@@ -292,14 +426,15 @@ function commit(changes){
   status();save();
 }
 function undo(){
-  if(loading||!historyStack.length||won||gesture)return;
-  lastTap=null;
+  if(loading||!historyStack.length||(won&&!stepInfo)||gesture)return;
+  lastTap=null;clearStep();route=null;
+  if(won){won=false;clock();}
   for(const [i,x] of historyStack.pop()){marks[i]=x;paint(i);}
-  sfx('erase');status();save();
+  sfx('erase');status();save();message.textContent='Last move undone.';
 }
 function check(i,prior=null){
   if(loading||won||marks[i]===2)return;
-  begin();lastTap=null;
+  clearStep();begin();lastTap=null;
   let before=marks[i];
   if(prior?.changes?.length && historyStack.at(-1)===prior.changes){
     before=historyStack.pop()[0][1];
@@ -321,6 +456,7 @@ function note(g,i){
   g.visited.add(i);
   // A drag painting notes never overwrites checked mistakes. Erasing may clear them.
   if(marks[i]===g.target||(marks[i]===3&&g.target===1))return;
+  clearStep();
   g.changes.push([i,marks[i]]);marks[i]=g.target;paint(i);
 }
 function setFocus(i,move){
@@ -337,6 +473,7 @@ function startPointer(e){
   if(e.button!==0||gesture||!e.isPrimary||!board||loading||won||modal.open)return;
   const rect=grid.getBoundingClientRect(),i=at(e.clientX,e.clientY,rect);
   if(i<0)return;
+  stopPlanning();
   e.preventDefault();grid.setPointerCapture(e.pointerId);begin();setFocus(i,false);
   const prev=lastTap;
   lastTap=null;
@@ -405,6 +542,7 @@ function dismiss(){
 }
 function openDialog(kind,profile=board?.profile){
   if(modal.open||gesture)return;
+  stopPlanning();
   lastTap=null;
   const name=profile?titleFor(profile):'';
   const copy={
@@ -413,6 +551,8 @@ function openDialog(kind,profile=board?.profile){
     reset:['Restart puzzle?','Clear your notes, found cats and timer on this board.','Restart'],
     change:['New '+name.toLowerCase()+' puzzle?','This will replace your current board and progress.','New puzzle'],
     profile:['Difficulty profile','','Apply'],
+    reason:[stepTitles[stepInfo?.kind],'','Got it'],
+    noStep:['No step available','The solver couldn’t find a route. Your board is unchanged.','Got it'],
     rating:['Board stats','','Got it'],
     unavailable:['No match found','Please try another profile. Your saved puzzle is unchanged.','Got it'],
     win:['All cats found!',name+' · '+formatted(elapsed),'Next puzzle']
@@ -422,6 +562,7 @@ function openDialog(kind,profile=board?.profile){
   const body=$('#bodyText');body.textContent=copy[1];
   body.classList.remove('ratingText');
   if(kind==='rating')explainMetric(body);
+  if(kind==='reason')describeStep(body);
   if(kind==='rules')body.append($('#guide').content.cloneNode(true));
   if(kind==='pause')grid.classList.add('conceal');
   $('#cancel').hidden=!['reset','change','win','profile'].includes(kind);
@@ -444,6 +585,8 @@ modal.addEventListener('click',e=>{
 $('#confirm').onclick=()=>{const action=pending;dismiss();action?.();};
 $('#rules').onclick=()=>openDialog('rules');
 $('#pauseBtn').onclick=()=>openDialog('pause');
+$('#stepBtn').onclick=takeStep;
+$('#reason').onclick=()=>openDialog('reason');
 $('#undoBtn').onclick=undo;
 $('#reset').onclick=()=>{if(active&&!won)openDialog('reset');else install(board);};
 function requestBoard(profile){
