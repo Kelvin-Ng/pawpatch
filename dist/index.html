@@ -8,10 +8,10 @@
 <meta name="description" content="Find the hidden cats, one per row, column and color. Play fresh, uniquely solvable puzzles with four difficulty presets or a custom profile.">
 <link rel="icon" type="image/svg+xml" href="cat.svg">
 <link rel="preload" href="nunito.ttf" as="font" crossorigin>
-<link rel="stylesheet" href="style.css?v=4">
-<script src="engine.js?v=4" defer></script>
-<script src="patterns.js?v=4" defer></script>
-<script src="game.js?v=4" defer></script>
+<link rel="stylesheet" href="style.css?v=5">
+<script src="engine.js?v=5" defer></script>
+<script src="patterns.js?v=5" defer></script>
+<script src="game.js?v=5" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -115,23 +115,28 @@
     <div class="dimension">
       <label for="setTarget">Pairs &amp; triples</label>
       <span class="picker"><select id="setTarget" aria-describedby="setHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
-      <span id="setHelp">Reserving two rows, columns or colors counts for 2 points. Three counts for 3.</span>
+      <span id="setHelp">A pair reserves two rows, columns or colors for 2 points. A triple scores 3.</span>
     </div>
     <div class="dimension">
       <label for="proofTarget">Proof depth</label>
       <span class="picker"><select id="proofTarget" aria-describedby="proofHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
-      <span id="proofHelp">Longest contradiction, including the trial cat and each forced cat that follows.</span>
+      <span id="proofHelp">Longest proof, counting the trial cat and each forced cat.</span>
+    </div>
+    <div class="dimension">
+      <label for="fragmentTarget">Fragmentation</label>
+      <span class="picker"><select id="fragmentTarget" aria-describedby="fragmentHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
+      <span id="fragmentHelp">Count extra pieces across all colors. Only shared edges connect cells. Each color still has one cat.</span>
     </div>
   </div>
   <p id="profileHint" role="status"></p>
   <button id="suggest" hidden>Use closest match</button>
 </template>
 <template id="guide">
-  <p>Find one cat in every <b>row</b>, <b>column</b> and <b>colored region</b>. Cats can’t touch, even diagonally.</p>
+  <p>Find one cat in every <b>row</b>, <b>column</b> and <b>color</b>. Separate pieces of the same color share one cat. Cats can’t touch, even diagonally.</p>
   <div class="rule"><svg class="icon"><use href="#tap"/></svg><span><b>Tap or drag</b> to mark your notes. Start on a mark to erase. Notes never check the answer.</span></div>
   <div class="rule"><img src="cat.svg" alt=""><span><b>Double-tap or double-click</b> to look for a cat, even on a marked square.</span></div>
   <div class="rule"><svg class="icon"><use href="#wrong"/></svg><span>A <b>red cross</b> means no cat is there. Tap to clear it and keep playing.</span></div>
-  <p class="aboutDepth">Choose a preset or tap <b>Customize</b> to adjust all four settings. <b>Board stats</b> shows how the solver rated your puzzle.</p>
+  <p class="aboutDepth">Choose a preset or tap <b>Customize</b> to adjust all five settings. <b>Board stats</b> shows how the solver rated your puzzle.</p>
   <p class="keyboard">Keyboard • Move with arrow keys, mark with Space and check with Enter. Undo with Ctrl or ⌘ + Z.</p>
 </template>
 </body>

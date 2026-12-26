@@ -9,8 +9,10 @@ for(const path of process.argv.slice(2)){
     const [n,s,...estimate]=line.split(' ');
     const b=P.fromSeed(s);
     if(b.n!==Number(n)||s.length!==b.n*b.n+b.n)throw Error('Malformed record');
-    const key=P.bands([b.n,...estimate.slice(0,3).map(Number)]).join(',');
-    const limit=P.presetId(key.split(',').map(Number))?60:10;
+    const profile=P.bands([b.n,...estimate.slice(0,3).map(Number),P.fragmentation(b)]);
+    const key=profile.join(',');
+    const standard=P.presetId([...profile.slice(0,4),0]);
+    const limit=profile[4]?(standard?36:7):(standard?60:10);
     if(groups[key]?.length>=limit)continue;
     const id=P.canonical(b);
     if(seen.has(id))continue;
@@ -28,4 +30,4 @@ for(const p of P.presets){
   if(!groups[p.join(',')])throw Error('Missing preset');
 }
 console.log(Object.keys(groups).length,'bands',Object.values(groups).flat().length,'starts');
-fs.writeFileSync('dist/patterns.js','// Verified starting geometries by technique profile.\nParks.usePatterns('+JSON.stringify(groups,null,1)+');\n');
+fs.writeFileSync('dist/patterns.js','// Verified starting geometries by difficulty profile.\nParks.usePatterns('+JSON.stringify(groups,null,1)+');\n');

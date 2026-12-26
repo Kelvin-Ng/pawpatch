@@ -1,4 +1,4 @@
-// Pawpatch • Connected partitions and one-star placements.
+// Pawpatch • Color partitions and one-cat placements.
 // A marker in column p[r] of each row covers its row, column and region once.
 const Parks = (() => {
   const random = k => Math.floor(Math.random()*k);
@@ -19,6 +19,25 @@ const Parks = (() => {
     const diag=cells.map(i=>cells.filter(j=>Math.abs(row[j]-row[i])===1 && Math.abs(col[j]-col[i])===1));
     const lines=rows.map(r=>cells.filter(i=>row[i]===r)).concat(rows.map(c=>cells.filter(i=>col[i]===c)));
     return tables[n]={n,cells,rows,row,col,step,diag,lines};
+  }
+  // Count extra edge-connected components. The constraint solver still
+  // groups all cells of the same color as a single unit, including islands.
+  function fragmentation({n,z}){
+    const {step,cells}=geometry(n),seen=new Uint8Array(n*n);
+    let extra=-n; // Every board uses all n colors at least once.
+    for(const i of cells)if(!seen[i]){
+      extra++;
+      const stack=[i];
+      seen[i]=1;
+      while(stack.length){
+        const a=stack.pop();
+        for(const j of step[a])if(!seen[j]&&z[j]===z[a]){
+          seen[j]=1;
+          stack.push(j);
+        }
+      }
+    }
+    return extra;
   }
   function grow(g,level){
     const {n,cells,rows,step}=g;
@@ -305,20 +324,21 @@ const Parks = (() => {
     if(!effort)return null;
     const {singles,pairs,triples,peak,depths}=effort;
     const tier=peak?4:pairs+triples?3:singles?2:1;
-    return {tier,effort,depth:peak,depths,values:[n,singles,2*pairs+3*triples,peak]};
+    return {tier,effort,depth:peak,depths,values:[n,singles,2*pairs+3*triples,peak,fragmentation(g)]};
   }
   // A filter stores the lower bound for each band. Zero disallows that
   // technique. -1 is a wildcard, including zero. The preset buttons use
   // the very same matching code as the custom editor.
-  const ranges=[[6,7,8,9],[0,1,4,7,10],[0,2,3,4,6],[0,2,3,4,5,6]];
-  const presets=[[6,0,0,0],[7,1,0,0],[8,4,2,0],[9,7,4,3]];
+  const ranges=[[6,7,8,9],[0,1,4,7,10],[0,2,3,4,6],[0,2,3,4,5,6],[0,1,3,6,11]];
+  const presets=[[6,0,0,0,0],[7,1,0,0,0],[8,4,2,0,0],[9,7,4,3,0]];
   const same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
   const presetId=profile=>presets.findIndex(p=>same(p,profile))+1;
-  const valid=profile=>Array.isArray(profile)&&profile.length===4&&
+  const valid=profile=>Array.isArray(profile)&&profile.length===ranges.length&&
     profile.every((v,i)=>v===-1||ranges[i].includes(v));
-  const bands=values=>values.map((v,i)=>ranges[i].filter(k=>k<=v).at(-1));
+  const band=(i,v)=>ranges[i].filter(k=>k<=v).at(-1);
+  const bands=values=>values.map((v,i)=>band(i,v));
   const accepts=(filter,values)=>filter.every((v,i)=>v===-1||v===values[i]);
-  const matches=(filter,rating)=>accepts(filter,bands(rating.values));
+  const matches=(filter,rating)=>valid(filter)&&accepts(filter,bands(rating.values));
   let catalogue=[];
   function usePatterns(data){
     catalogue=Object.entries(data).map(([key,seeds])=>({bands:key.split(',').map(Number),seeds}));
@@ -371,6 +391,24 @@ const Parks = (() => {
     }
     return b;
   }
+  // Sprinkle detached pieces into a fresh layout, or perturb one of the
+  // fragmented starters. Leaving cat cells fixed preserves a solution.
+  function scatter(b,count,mutate=false){
+    if(!b)return null;
+    const {n,z,cats}=b,{step,cells,rows}=geometry(n);
+    const movable=shuffle(cells.filter(i=>!cats.includes(i)));
+    const colors=rows.filter(c=>z.indexOf(c)!==z.lastIndexOf(c));
+    for(const i of movable){
+      const near=step[i].map(j=>z[j]);
+      const local=mutate&&random(2);
+      const options=local?near.filter(c=>c!==z[i]):
+        colors.filter(c=>c!==z[i]&&!near.includes(c));
+      if(!options.length)continue;
+      z[i]=choice(options);
+      if(!--count)break;
+    }
+    return b;
+  }
   function acceptable(g){
     const sizes=g.groups.slice(g.n*2).map(a=>a.length);
     return Math.max(...sizes)<=g.n*g.n*.36&&sizes.filter(x=>x===1).length<=3;
@@ -379,40 +417,46 @@ const Parks = (() => {
     const b=grow(geometry(n),plain?1:2);
     return repair(b)?b:null;
   }
-  function certify(b,filter,previous){
-    if(!b||canonical(b)===previous)return null;
+  function certify(b,target,filter,previous){
+    if(!b||band(4,fragmentation(b))!==target[4]||canonical(b)===previous)return null;
     const g=prepare(b);
     if(!acceptable(g)||alternative(g,new Set(b.cats)))return null;
     const rating=analyze(g);
-    if(!rating||!matches(filter,rating))return null;
+    if(!rating||!matches(target,rating))return null;
     const labels=shuffle(range(b.n)),result=orient(b,random(8));
     result.z=result.z.map(k=>labels[k]);
     return {...result,rating,level:rating.tier,profile:filter.slice()};
   }
   // Finite search for a fresh partition. For thin bands we can also draw
-  // from a verified pool. Never loosen the four bounds to satisfy a request.
+  // from a verified pool. Never loosen the five bounds to satisfy a request.
   function* generate(filter,previous=''){
     const available=choices(filter);
     if(!available.length)return;
     const group=choice(available);
-    const [n,checks,pairs,proof]=group.bands;
+    const [n,checks,pairs,proof,extra]=group.bands;
     const start=Date.now();
     const raw=proof?2:pairs?10:25;
     for(let k=0;k<raw+28&&Date.now()-start<650;k++){
-      const b=k<raw?fresh(n,checks===0&&!pairs&&!proof):
-        reshape(choice(group.seeds),1+random(k<raw+12?5:2));
-      const result=certify(b,filter,previous);
+      let b;
+      if(k<raw){
+        b=fresh(n,checks===0&&!pairs&&!proof);
+        if(extra)b=scatter(b,extra+random(extra>5?4:2));
+      }else{
+        const seed=choice(group.seeds),moves=1+random(k<raw+12?5:2);
+        b=extra?scatter(fromSeed(seed),moves,true):reshape(seed,moves);
+      }
+      const result=certify(b,group.bands,filter,previous);
       if(result){yield result;return;}
       yield null;
     }
     // All supported bands have at least two distinct base partitions.
     for(const seed of shuffle(group.seeds.slice())){
-      const result=certify(fromSeed(seed),filter,previous);
+      const result=certify(fromSeed(seed),group.bands,filter,previous);
       if(result){yield result;return;}
       yield null;
     }
   }
-  return {prepare,analyze,canonical,alternative,acceptable,fromSeed,fresh,reshape,
+  return {prepare,analyze,canonical,alternative,acceptable,fromSeed,fresh,reshape,scatter,fragmentation,
     usePatterns,ranges,presets,presetId,valid,bands,matches,choices,nearest,generate};
 })();
 if(typeof module!=='undefined')module.exports=Parks;

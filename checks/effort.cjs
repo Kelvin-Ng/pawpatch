@@ -11,16 +11,23 @@ const fixtures=[
 ];
 for(const [layout,values,score] of fixtures){
   const r=grade(layout);
-  assert.deepEqual(r.values,values);
+  assert.deepEqual(r.values,[...values,0]);
   assert.equal(r.effort.score,score);
+}
+// Two colors each have two islands. Diagonally touching cells stay apart.
+assert.equal(P.fragmentation({n:4,z:[0,0,1,0,1,0,1,1,2,2,2,2,3,3,3,3]}),2);
+assert.equal(P.fragmentation({n:4,z:[0,1,0,1,1,1,1,0,2,2,2,2,3,3,3,3]}),3);
+for(const [f,band] of [[0,0],[1,1],[2,1],[3,3],[5,3],[6,6],[10,6],[11,11],[20,11]]){
+  assert.equal(P.bands([8,4,2,0,f])[4],band);
 }
 for(const [i,profile] of P.presets.entries()){
   assert.equal(P.presetId(profile),i+1);
-  assert.equal(P.choices(profile).length,1);
+  assert.equal(profile[4],0);
+  for(const v of P.ranges[4])assert.equal(P.choices([...profile.slice(0,4),v]).length,1);
   if(i)assert(profile.every((x,j)=>j<=i?x>P.presets[i-1][j]:x===0));
 }
 function check(profile){
-  if(profile.length===4){
+  if(profile.length===P.ranges.length){
     const available=P.choices(profile);
     if(!available.length){
       assert.equal(P.generate(profile).next().done,true);

@@ -80,7 +80,7 @@ function paint(i){
   const state=marks[i],btn=tiles[i];
   btn.innerHTML=state===0?'':state===1?drawIcon('cross','note'):state===2?cat:drawIcon('wrong','error');
   const r=Math.floor(i/board.n)+1,c=i%board.n+1;
-  btn.setAttribute('aria-label','Row '+r+', column '+c+', region '+(board.z[i]+1)+', '+['empty','pencil mark','cat found','incorrect claim'][state]);
+  btn.setAttribute('aria-label','Row '+r+', column '+c+', color '+(board.z[i]+1)+', '+['empty','pencil mark','cat found','incorrect claim'][state]);
 }
 function drawLines(){
   const {n,z}=board;
@@ -103,10 +103,11 @@ const profileLabels=[
   {6:'6 cats · 6×6',7:'7 cats · 7×7',8:'8 cats · 8×8',9:'9 cats · 9×9'},
   {1:'1–3 checks',4:'4–6 checks',7:'7–9 checks',10:'10+ checks'},
   {2:'2 pts',3:'3 pts',4:'4–5 pts',6:'6+ pts'},
-  {2:'2 steps',3:'3 steps',4:'4 steps',5:'5 steps',6:'6+ steps'}
+  {2:'2 steps',3:'3 steps',4:'4 steps',5:'5 steps',6:'6+ steps'},
+  {0:'Connected',1:'1–2 extra',3:'3–5 extra',6:'6–10 extra',11:'11+ extra'}
 ];
-const fieldNames=['Placements','Common conflicts','Pairs & triples','Proof depth'];
-const caption=(i,v)=>v===-1?'Any':v===0?'Off':profileLabels[i][v];
+const fieldNames=['Placements','Common conflicts','Pairs & triples','Proof depth','Fragmentation'];
+const caption=(i,v)=>v===-1?(i===4?'Unrestricted':'Any'):profileLabels[i][v]??'Off';
 const plural=(n,unit)=>n+' '+unit+(n===1?'':'s');
 function showProfile(profile,ready){
   const id=Parks.presetId(profile);
@@ -173,9 +174,13 @@ function explainMetric(body){
     const p=document.createElement('p'),b=document.createElement('b');
     b.textContent=label;p.append(b,' ',value);body.append(p);
   };
-  const measured=[plural(values[0],'cat'),plural(singles,'check'),values[2]+' pts',plural(e.peak,'step')];
-  fieldNames.forEach((label,i)=>line(label,values[i]?measured[i]:'None'));
+  const extra=values[4];
+  const measured=[plural(values[0],'cat'),plural(singles,'check'),values[2]+' pts',
+    plural(e.peak,'step'),extra?plural(extra,'extra piece'):'0 · Connected'];
+  fieldNames.forEach((label,i)=>line(label,values[i]||i===4?measured[i]:'None'));
   body.append(table);
+  if(extra)detail((board.n+extra)+' pieces in '+board.n+' colors',
+    'Each color has one cat across all its pieces. Only shared edges connect cells.');
   if(!e.score){
     detail('Forced placements only','Each cat follows from a row, column or color with one position left.');
   }else{
@@ -190,7 +195,7 @@ function explainMetric(body){
   }
   const note=document.createElement('p');
   note.className='ratingFoot';
-  note.textContent='These numbers describe one solving route. You may find a different one.';
+  note.textContent='Reasoning effort describes one solving route. Fragmentation measures the layout separately.';
   body.append(note);
 }
 function render(){
@@ -216,9 +221,12 @@ function install(b,fromSave=null){
   // and every move, and initialize its new profile from the actual route.
   if(fromSave||!b.rating)b.rating=Parks.analyze(b);
   if(!b.rating)throw Error('Unrated puzzle');
+  // Pre-fragmentation profiles always requested connected colors, even
+  // when every reasoning control was a wildcard.
+  if(Array.isArray(b.profile)&&b.profile.length===4)b.profile=[...b.profile,0];
   if(!Parks.choices(b.profile).length||!Parks.matches(b.profile,b.rating)){
     b.profile=Parks.bands(b.rating.values);
-    if(!Parks.choices(b.profile).length)b.profile=[b.n,-1,-1,-1];
+    if(!Parks.choices(b.profile).length)b.profile=[b.n,-1,-1,-1,b.profile[4]];
   }
   delete b.target;
   b.level=b.rating.tier;
@@ -271,7 +279,7 @@ function generate(profile){
     chunk();
   }
   try{
-    const w=worker=new Worker('maker.js?v=4');
+    const w=worker=new Worker('maker.js?v=5');
     w.onmessage=e=>{w.terminate();receive(e.data);};
     w.onerror=e=>{e.preventDefault();w.terminate();if(id===loadId)fallback();};
     w.postMessage({profile,previous});

@@ -6,13 +6,17 @@ const assert=require('node:assert/strict');
 function verify({n,z,cats,profile,rating}){
   assert.equal(n*n,z.length);
   assert.equal(new Set(z).size,n);
-  for(const label of new Set(z)){
-    const a=new Set([z.indexOf(label)]);
-    for(const i of a){
-      for(let j=0;j<z.length;j++)if(z[j]===label&&Math.abs((j%n)-(i%n))+Math.abs(Math.floor(j/n)-Math.floor(i/n))===1)a.add(j);
-    }
-    assert.equal(a.size,z.filter(c=>c===label).length);
+  // Independently count components by joining each horizontal and vertical
+  // pair of like-colored neighbors. Diagonal contact never joins two pieces.
+  const parent=z.map((_,i)=>i);
+  const root=i=>parent[i]===i?i:parent[i]=root(parent[i]);
+  function join(i,j){if(z[i]===z[j])parent[root(i)]=root(j);}
+  for(let i=0;i<z.length;i++){
+    if(i%n)join(i,i-1);
+    if(i>=n)join(i,i-n);
   }
+  const extra=new Set(parent.map((_,i)=>root(i))).size-n;
+  assert.equal(P.fragmentation({n,z}),extra);
   const answers=[];
   // Independently enumerate valid permutations using row order.
   function visit(r,path,columns,regions){
@@ -34,13 +38,13 @@ function verify({n,z,cats,profile,rating}){
   assert.equal(peak,Math.max(0,...depths));
   assert.equal(proofWork,depths.reduce((a,b)=>a+b,0));
   assert.equal(score,singles+2*pairs+3*triples+proofWork+Math.max(0,longest-1));
-  assert.deepEqual(analysis.values,[n,singles,2*pairs+3*triples,peak]);
+  assert.deepEqual(analysis.values,[n,singles,2*pairs+3*triples,peak,extra]);
   if(!rating)return;
   const rotated=[];
   for(let i=0;i<n*n;i++)rotated[(i%n)*n+n-1-Math.floor(i/n)]=(z[i]+2)%n;
   assert.deepEqual(P.analyze({n,z:rotated}),rating);
 }
-const all=P.choices([-1,-1,-1,-1]);
+const all=P.choices(P.ranges.map(()=>-1)).filter((_,i)=>i%(+process.env.PARTS||1)===(+process.env.PART||0));
 if(process.argv.includes('--pool')){
   let starters=0;
   for(const {bands,seeds} of all){
@@ -55,7 +59,7 @@ if(process.argv.includes('--pool')){
   console.log('All '+starters+' starters verified');
 }else{
   const count=+process.argv[2]||1;
-  const profiles=[...P.presets,...all.map(x=>x.bands),[-1,4,-1,0],[-1,-1,-1,-1],[9,-1,-1,6]];
+  const profiles=[...P.presets,...all.map(x=>x.bands),[-1,4,-1,0,1],[-1,-1,-1,-1,-1],[9,-1,-1,6,-1],[8,-1,-1,-1,11]];
   const times=[];
   for(const profile of profiles){
     let previous='';
