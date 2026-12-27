@@ -4,15 +4,15 @@ const grid=$('#grid'), frame=$('#frame'), modal=$('#popup'), message=$('#message
 // A board of size n uses exactly the first n entries. Keep the first seven
 // hues distinct, then add only one easily named variant per color family.
 const palette=[
-  {fill:'#f79793',name:'red',        zh:'紅'},
-  {fill:'#89c895',name:'green',      zh:'綠'},
-  {fill:'#9ec9f6',name:'blue',       zh:'藍'},
-  {fill:'#ffe891',name:'yellow',     zh:'黃'},
-  {fill:'#c9aff0',name:'purple',     zh:'紫'},
-  {fill:'#ffbf8a',name:'orange',     zh:'橙'},
-  {fill:'#8cddd9',name:'cyan',       zh:'青'},
-  {fill:'#fac6e0',name:'pink',       zh:'粉紅'},
-  {fill:'#c9f2bf',name:'light green',zh:'淺綠'}
+  {fill:'#ffacae',name:'red',        zh:'紅'},
+  {fill:'#b7dfad',name:'green',      zh:'綠'},
+  {fill:'#b8d9fa',name:'blue',       zh:'藍'},
+  {fill:'#ffe291',name:'yellow',     zh:'黃'},
+  {fill:'#d7c3f2',name:'purple',     zh:'紫'},
+  {fill:'#ffc49d',name:'orange',     zh:'橙'},
+  {fill:'#9fe1d9',name:'cyan',       zh:'青'},
+  {fill:'#ffcdea',name:'pink',       zh:'粉紅'},
+  {fill:'#dff9c0',name:'light green',zh:'淺綠'}
 ];
 const useChineseNames=/^(zh|yue)(-|$)/i.test(navigator.language);
 function colorName(id){
