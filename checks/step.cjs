@@ -13,6 +13,29 @@ function replay(b,marks,steps){
   const {n,cells,groups,z,row,col,diag}=P.prepare(b);
   const conflict=(i,j)=>i!==j&&(row[i]===row[j]||col[i]===col[j]||z[i]===z[j]||diag[i].includes(j));
   const remove=(a,i)=>a.filter(j=>!conflict(i,j));
+  // Independent BFS for one assumption. Explore forced placements in
+  // every order so the ranking test doesn't rely on the solver's closure.
+  function trialDepth(live,first){
+    let layer=[remove(live,first)];
+    const seen=new Set();
+    for(let depth=1;layer.length;depth++){
+      const next=[];
+      for(const pool of layer){
+        const allowed=new Set(pool);
+        for(const group of groups){
+          const opts=group.filter(i=>allowed.has(i));
+          if(!opts.length)return depth;
+          if(opts.length!==1)continue;
+          const after=remove(pool,opts[0]);
+          if(after.length===pool.length)continue;
+          const key=after.join(',');
+          if(!seen.has(key)){next.push(after);seen.add(key);}
+        }
+      }
+      layer=next;
+    }
+    return Infinity;
+  }
   const original=marks.slice();
   for(const move of steps){
     const {kind,unit,options,sources,targets,causes,empty,chain}=move;
@@ -41,14 +64,31 @@ function replay(b,marks,steps){
         expected=dst.filter(i=>!src.includes(i)).sort((a,b)=>a-b);
         break;
       }
-      case 'proof':
+      case 'proof':{
         assert.equal(chain[0],first);
+        const counts=i=>[2*n+z[i],row[i],n+col[i]].map(u=>choices(u).length);
+        assert.deepEqual(move.counts,counts(first));
+        assert.deepEqual(options,choices(unit));
+        assert(options.includes(first));
+        assert.equal(options.length,Math.min(...move.counts));
+        const score=([c,r,k])=>2/c**3+1/r**3+1/k**3;
+        const selected=score(move.counts);
+        assert.equal(chain.length,trialDepth(live,first));
+        for(const i of live){
+          const sizes=counts(i),weight=score(sizes);
+          if(sizes.includes(1)||i===first||weight<selected-1e-12)continue;
+          const depth=trialDepth(live,i);
+          if(!Number.isFinite(depth))continue;
+          assert(weight<=selected+1e-12,'Skipped a more noticeable productive trial');
+          assert(depth>=chain.length,'Missed a shorter proof at equal weight');
+        }
         for(const [j,i] of chain.entries()){
           if(j)assert.deepEqual(choices(causes[j]),[i]);
           live=remove(live,i);
         }
         assert.deepEqual(choices(empty),[]);
         expected=[first];break;
+      }
       default:throw Error('Unknown move');
     }
     assert.deepEqual(move.cells,expected);
@@ -113,6 +153,19 @@ function directDistance(b,marks,limit){
   }
   return Infinity;
 }
+// This Expert stall has a two-step contradiction at R6C6 in a color
+// with twelve options. R2C2 stands out even though its proof is longer.
+{
+  const b=P.fromSeed('207531846588866222556662222776666622777666662777116633777000033707000443707000044000000444');
+  const marks=Array.from('110011111001111111110000100111110110111001111000110100010000010000001111010000011',Number);
+  const route=plan({n:b.n,z:b.z},marks);
+  assert.equal(route[0].kind,'proof');
+  assert.deepEqual(route[0].cells,[10]);
+  assert.deepEqual(route[0].counts,[2,2,3]);
+  assert.deepEqual(route[0].options,[9,10]);
+  assert.equal(route[0].chain.length,6);
+  replay(b,marks,route);
+}
 let total=0;
 for(const [j,{bands,seeds}] of patterns.entries()){
   if(!process.argv.includes('--all')&&j%17!==0&&!P.presetId(bands))continue;
@@ -155,4 +208,4 @@ assert.deepEqual(path[0].cells,[cat]);assert.equal(path[0].kind,'place');
 assert.equal(path.length,directDistance(b,marks,path.length-b.n));
 replay(b,marks,path);
 assert.deepEqual([...kinds].sort(),['common','pair','place','proof','repair','triple']);
-console.log(total,'profiles replayed. Shortest direct paths, note repair and all step types passed.');
+console.log(total,'profiles replayed. Trial ranking, shortest direct paths, note repair and all step types passed.');

@@ -391,7 +391,7 @@ function summaryOf({kind,cells}){
   return stepTitles[kind]+' · '+cells.length+' crossed out';
 }
 function describeStep(body){
-  const {kind,cells,unit,options,sources,targets,chain,causes,empty,remaining}=stepInfo;
+  const {kind,cells,unit,options,sources,targets,chain,causes,empty,counts,remaining}=stepInfo;
   const first=locationOf(cells[0]);
   const join=items=>items.length<2?items[0]:items.slice(0,-1).join(', ')+' and '+items.at(-1);
   const paragraph=(text,cls='')=>{
@@ -414,6 +414,15 @@ function describeStep(body){
         paragraph('A cat in any highlighted square would block all of those choices by sharing a row, column or color, or by touching them diagonally.');
       }
     }else if(kind==='proof'){
+      // Saved hints from earlier releases only contain the proof itself.
+      if(counts){
+        const [c,r,k]=counts;
+        const heading=document.createElement('b');
+        heading.textContent='Why try '+first+'?';
+        body.append(heading);
+        paragraph('Before this step, the only options in '+unitName(unit)+' were '+join(options.map(locationOf))+'.');
+        paragraph('This square had '+c+' options in its color, '+r+' in its row and '+k+' in its column. Small groups stand out, especially colors.');
+      }
       paragraph('Suppose there were a cat at '+first+'.');
       for(let j=1;j<chain.length;j++){
         paragraph('Then '+locationOf(chain[j])+' is the only option in '+unitName(causes[j])+'.');
@@ -424,7 +433,7 @@ function describeStep(body){
     }
     paragraph('Crossed out '+join(cells.map(locationOf))+'.','changedList');
   }
-  paragraph(remaining?plural(remaining,'step')+' left on this route. Each press places one cat, makes one deduction or clears one conflicting note. The solver uses the shortest contradictions only when direct deductions run out.':'This was the final step. All cats found!','ratingFoot');
+  paragraph(remaining?plural(remaining,'step')+' left on this route. Each press places one cat, makes one deduction or clears one conflicting note. The solver tries a contradiction only when direct deductions run out.':'This was the final step. All cats found!','ratingFoot');
 }
 function showStep(){
   $('#legend').classList.toggle('showStep',!!(planning||stepInfo));
@@ -495,7 +504,7 @@ function takeStep(){
     },0);
   }
   try{
-    const w=job.worker=new Worker('step-worker.js?v=11');
+    const w=job.worker=new Worker('step-worker.js?v=12');
     w.onmessage=e=>apply(e.data);
     w.onerror=e=>{e.preventDefault();fallback();};
     w.postMessage(input);

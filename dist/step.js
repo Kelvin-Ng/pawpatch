@@ -1,7 +1,7 @@
 // One edge in a solving route is one placement or one logical elimination.
 // Placements cannot be skipped. Closing under forced cats while searching
-// lets us minimize the remaining elimination count; each cat is still its
-// own step when we return the route to the player.
+// lets us minimize eliminations among the allowed deductions. Each cat
+// is still its own step when we return the route to the player.
 const StepSolver=(()=>{
   function plan({n,z},marks){
     const g=Parks.prepare({n,z});
@@ -116,12 +116,23 @@ const StepSolver=(()=>{
         }
       }
       if(!moves.length){
-        // Only use contradictions once direct reasoning stalls. Try every
-        // candidate tied for the shortest forced chain, keeping its witness.
-        let frontier=[];
+        // A trial is useful exactly when propagating forced cats empties a
+        // unit. A forced choice remains forced or becomes impossible as
+        // options shrink, so this cheap test needs no branching. Rank starts
+        // BEFORE searching for short proofs, using the current domains.
+        let frontier=[],best=0;
         for(const i of list(live)){
-          if(hits[i]&live)frontier.push({pool:live&~hits[i],chain:[i]});
+          if(!(hits[i]&live))continue;
+          const [r,k,c]=units[i].map(u=>options[u].length);
+          const weight=Parks.weight(c,r,k);
+          if(weight<best-1e-12)continue;
+          const pool=live&~hits[i];
+          if(close(pool))continue;
+          if(weight>best+1e-12)frontier=[];
+          best=Math.max(best,weight);
+          frontier.push({pool,chain:[i]});
         }
+        // Among equally noticeable starts, keep the shortest witnesses.
         const seen=new Set(),ruledOut=new Set();
         while(frontier.length&&!moves.length){
           const next=[];
@@ -163,7 +174,7 @@ const StepSolver=(()=>{
     if(!first)return null;
     const cache=new Map();
     // Each edge strictly decreases the live candidate set. Iterative
-    // deepening finds the fewest eliminations and reuses failed subproblems.
+    // deepening minimizes eliminations subject to the trial preference.
     function search(live,limit){
       if(size(live)===n)return [];
       if(!limit)return null;
@@ -195,6 +206,13 @@ const StepSolver=(()=>{
       if(move){
         const {remove,next,left,...meta}=move;
         if(meta.kind==='proof'){
+          // Save the evidence before the cross changes the live counts.
+          const [r,k,c]=units[meta.chain[0]];
+          const counts=[c,r,k].map(u=>size(lines[u]&live));
+          const focus=counts.indexOf(Math.min(...counts));
+          meta.unit=[c,r,k][focus];
+          meta.options=list(lines[meta.unit]&live);
+          meta.counts=counts;
           let pool=live;
           meta.causes=meta.chain.map((i,k)=>{
             const u=k?units[i].find(u=>(pool&lines[u])===bit[i]):null;
