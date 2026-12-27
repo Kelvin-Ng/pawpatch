@@ -354,3 +354,18 @@ dialog:has(.ratingText) .portrait{width:50px}
   #legend.showStep{padding:0 2px}
   .tools{grid-template-columns:1.24fr 1fr 41px 41px}
 }
+
+/* Keep trial estimates and the underlying search budgets together. */
+.proofDetails{margin:14px 0;padding:10px 12px;background:#f8f1e5;border-radius:12px;font-size:.91rem}
+.proofDetails summary{cursor:pointer;font-weight:850;color:#205c4a}
+.proofDetails p{margin-top:9px}
+.proofDetails table{width:100%;font-variant-numeric:tabular-nums;text-align:right;border-spacing:0;margin:9px 0 4px}
+.proofDetails caption{text-align:left;color:var(--ink);font-weight:850}
+.proofDetails th,.proofDetails td{padding:3px 4px}
+.proofDetails :is(th,td):first-child{text-align:left}
+.proofDetails .chosen{background:#d8edd6;color:#204632;font-weight:850}
+@media(max-width:370px){
+  #discoveryTarget{font-size:.93rem}
+  #popup[data-mode=rating] .breakdown{font-size:.9rem;padding:10px}
+  .proofDetails{padding:9px;font-size:.86rem}
+}

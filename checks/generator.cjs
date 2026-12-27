@@ -32,13 +32,30 @@ function verify({n,z,cats,profile,rating}){
   const analysis=P.analyze({n,z});
   if(rating)assert.deepEqual(analysis,rating);
   assert(P.matches(profile,analysis));
-  const {singles,pairs,triples,longest,runs,score,depths,peak,proofWork}=analysis.effort;
+  const {singles,pairs,triples,longest,runs,score,depths,peak,proofWork,proofs,failedWork,successWork,discovery}=analysis.effort;
   assert.equal(longest,Math.max(0,...runs));
   assert.equal(runs.reduce((x,y)=>x+y,0),singles+pairs+triples+depths.length);
   assert.equal(peak,Math.max(0,...depths));
   assert.equal(proofWork,depths.reduce((a,b)=>a+b,0));
-  assert.equal(score,singles+2*pairs+3*triples+proofWork+Math.max(0,longest-1));
-  assert.deepEqual(analysis.values,[n,singles,2*pairs+3*triples,peak,extra]);
+  const close=(a,b)=>assert(Math.abs(a-b)<1e-8);
+  assert.equal(discovery,Math.max(0,...proofs.map(p=>p.attempts)));
+  assert.deepEqual(depths,proofs.map(p=>p.depth));
+  for(const p of proofs){
+    assert(p.depth<=p.limit);
+    assert(p.attempts>=1);
+    close(p.expected,Math.min(...p.curve.map(t=>t.expected)));
+    const selected=p.curve.find(t=>t.limit===p.limit);
+    close(p.attempts,selected.attempts);
+    close(p.successWork+p.failedWork,p.expected);
+    for(let i=1;i<p.curve.length;i++){
+      assert(p.curve[i].attempts<=p.curve[i-1].attempts);
+      assert(p.curve[i].limit>p.curve[i-1].limit);
+    }
+  }
+  close(failedWork,proofs.reduce((a,p)=>a+p.failedWork,0));
+  close(successWork,proofs.reduce((a,p)=>a+p.successWork,0));
+  close(score,singles+2*pairs+3*triples+failedWork+successWork+Math.max(0,longest-1));
+  assert.deepEqual(analysis.values,[n,singles,2*pairs+3*triples,peak,extra,discovery]);
   if(!rating)return;
   const rotated=[];
   for(let i=0;i<n*n;i++)rotated[(i%n)*n+n-1-Math.floor(i/n)]=(z[i]+2)%n;
@@ -59,7 +76,7 @@ if(process.argv.includes('--pool')){
   console.log('All '+starters+' starters verified');
 }else{
   const count=+process.argv[2]||1;
-  const profiles=[...P.presets,...all.map(x=>x.bands),[-1,4,-1,0,1],[-1,-1,-1,-1,-1],[9,-1,-1,6,-1],[8,-1,-1,-1,11]];
+  const profiles=[...P.presets,...all.map(x=>x.bands),[-1,4,-1,0,1,0],P.ranges.map(()=>-1),[9,-1,-1,6,-1,2],[8,-1,-1,-1,11,-1],[-1,-1,-1,-1,-1,5]];
   const times=[];
   for(const profile of profiles){
     let previous='';

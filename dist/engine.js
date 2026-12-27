@@ -164,8 +164,81 @@ const Parks = (() => {
     return moves;
   }
 
+  // A player is more likely to notice small domains, especially colors.
+  // No color size is excluded. All counts refer to the current stall.
+  const weight=(color,row,column)=>2/color**3+1/row**3+1/column**3;
+  // For weighted sampling without replacement, a failed trial i precedes
+  // every success with probability w_i / (w_i + total success weight).
+  // Between successive proof depths, extra effort cannot help discovery.
+  function discoveryCurve(trials){
+    const depths=[...new Set(trials.map(t=>t.depth).filter(Number.isFinite))].sort((a,b)=>a-b);
+    return depths.map(limit=>{
+      let total=0,successWork=0,failedWork=0,attempts=1;
+      for(const t of trials)if(t.depth<=limit){
+        total+=t.weight;
+        successWork+=t.depth*t.weight;
+      }
+      successWork/=total;
+      for(const t of trials)if(t.depth>limit){
+        const chance=t.weight/(t.weight+total);
+        attempts+=chance;
+        failedWork+=chance*Math.min(limit,t.work);
+      }
+      return {limit,attempts,successWork,failedWork,expected:successWork+failedWork};
+    });
+  }
+  function proofFinder({cells,groups,units},hits){
+    let bits,mask,index,unitMasks,keep;
+    // Search each hypothesis independently. Count the assumption and only
+    // forced placements that actually remove candidates. A pool is a bitset.
+    function trial(start){
+      const seen=new Set([start]),queue=[start];
+      let depth=0;
+      for(let k=0;k<queue.length;){
+        depth++;
+        const end=queue.length;
+        while(k<end){
+          const pool=queue[k++];
+          for(const group of unitMasks){
+            const opts=pool&group;
+            if(!opts)return {depth,work:depth};
+            if(opts&(opts-1n))continue;
+            const next=pool&keep[index.get(opts)];
+            if(!seen.has(next)){seen.add(next);queue.push(next);}
+          }
+        }
+      }
+      return {depth:Infinity,work:depth};
+    }
+    return (live,domains)=>{
+      if(!bits){
+        bits=cells.map(i=>1n<<BigInt(i));
+        mask=ids=>ids.reduce((m,i)=>m|bits[i],0n);
+        index=new Map(bits.map((bit,i)=>[bit,i]));
+        unitMasks=groups.map(mask);
+        keep=hits.map(a=>~mask(a));
+      }
+      const pool=mask([...live]),trials=[];
+      for(const i of live){
+        const [r,k,c]=units[i].map(u=>domains[u].length);
+        if(c===1||r===1||k===1)continue;
+        trials.push({i,weight:weight(c,r,k),...trial(pool&keep[i])});
+      }
+      const curve=discoveryCurve(trials);
+      if(!curve.length)return null;
+      // Pick the least expected exploration work, then follow the most
+      // likely successful start within that budget. Keep its actual length
+      // separate from the budget. Prefer shorter proofs on equal weights.
+      const point=curve.reduce((a,b)=>b.expected<a.expected-1e-10?b:a);
+      let best;
+      for(const t of trials)if(t.depth<=point.limit&&(!best||t.weight>best.weight+1e-12||
+        (Math.abs(t.weight-best.weight)<1e-12&&t.depth<best.depth)))best=t;
+      return {cells:[best.i],cost:point.expected,proof:{...point,depth:best.depth,curve}};
+    };
+  }
+
   // A path uses one deduction at a time and takes forced cats for free.
-  // Minimize the total units checked plus the longest uninterrupted run
+  // Minimize the checks and expected proof work plus the longest uninterrupted run
   // beyond its first deduction. Compare counts on ties so the displayed
   // breakdown is stable under rotation and relabeling.
   function solveEffort(g,hits,conflict,proofs){
@@ -211,8 +284,8 @@ const Parks = (() => {
       if(!moves){
         moves=deductions(g,live,domains,hits,conflict);
         if(!moves.length&&proofs){
-          const proof=proofs(live);
-          if(proof)for(const i of proof.ruledOut)moves.push({cost:proof.depth,cells:[i],proof:true});
+          const proof=proofs(live,domains);
+          if(proof)moves.push(proof);
         }
         moves.sort((a,b)=>a.cost-b.cost||b.cells.length-a.cells.length);
         cache.set(state,moves);
@@ -229,21 +302,25 @@ const Parks = (() => {
         else runs.push(1);
         const next={...stats,longest,score,runs};
         if(proof){
-          next.depths=stats.depths.concat(cost);
-          next.peak=Math.max(stats.peak,cost);
-          next.proofWork+=cost;
+          next.depths=stats.depths.concat(proof.depth);
+          next.peak=Math.max(stats.peak,proof.depth);
+          next.proofWork+=proof.depth;
+          next.discovery=Math.max(stats.discovery,proof.attempts);
+          next.proofs=stats.proofs.concat(proof);
+          next.failedWork+=proof.failedWork;
+          next.successWork+=proof.successWork;
         }else if(cost===1)next.singles++;
         else if(cost===2)next.pairs++;
         else next.triples++;
         search(after,found,run+1,next);
       }
     }
-    search(new Set(cells),0,0,{score:0,longest:0,singles:0,pairs:0,triples:0,runs:[],peak:0,depths:[],proofWork:0});
+    search(new Set(cells),0,0,{score:0,longest:0,singles:0,pairs:0,triples:0,runs:[],peak:0,depths:[],proofWork:0,proofs:[],discovery:0,failedWork:0,successWork:0});
     return best;
   }
 
   // Use the same orientation and region ordering to break ties among
-  // shortest proofs, including on reflected or recolored copies.
+  // equal-weight trials, including on reflected or recolored copies.
   function canonical({n,z}){
     let best;
     for(let k=0;k<8;k++){
@@ -268,74 +345,23 @@ const Parks = (() => {
     const hits=cells.map(i=>cells.filter(j=>i!==j && (row[i]===row[j]||col[i]===col[j]||z[i]===z[j]||g.diag[i].includes(j))));
     const conflict=hits.map(a=>new Set(a));
 
-    // Breadth-first search over productive forced placements. A trial starts
-    // with one hypothetical cat. The first empty unit is a shortest proof.
-    // Ignore already propagated singles and merge identical candidate sets.
-    function shortestProofs(live){
-      const frontier=[];
-      for(const i of live){
-        if(!hits[i].some(j=>live.has(j)))continue;
-        const pool=new Set(live);
-        for(const j of hits[i])pool.delete(j);
-        frontier.push({i,pool});
-      }
-      const seen=new Set(),ruledOut=new Set();
-      let layer=frontier;
-      for(let depth=1;layer.length;depth++){
-        const next=[];
-        for(const {i,pool} of layer){
-          if(ruledOut.has(i))continue;
-          const forced=new Set();
-          for(const group of groups){
-            let only=-1;
-            for(const j of group)if(pool.has(j)){
-              if(only>=0){only=-2;break;}
-              only=j;
-            }
-            if(only===-1){ruledOut.add(i);break;}
-            if(only>=0)forced.add(only);
-          }
-          if(ruledOut.size)continue;
-          for(const j of forced){
-            const after=new Set(pool);
-            for(const k of hits[j])after.delete(k);
-            if(after.size===pool.size)continue;
-            const key=i+':'+Array.from(after).join(',');
-            if(seen.has(key))continue;
-            seen.add(key);
-            next.push({i,pool:after});
-          }
-        }
-        if(ruledOut.size){
-          // Commit one contradiction at a time. Prefer a candidate whose
-          // exclusion immediately leaves a singleton, with canonical ties.
-          let best=-1,impact=-1;
-          for(const i of ruledOut){
-            const value=g.units[i].reduce((v,u)=>v+Number(groups[u].filter(j=>live.has(j)).length===2),0);
-            if(value>impact){best=i;impact=value;}
-          }
-          return {depth,ruledOut:[best]};
-        }
-        layer=next;
-      }
-      return null;
-    }
-    const effort=solveEffort(g,hits,conflict,shortestProofs);
+    const effort=solveEffort(g,hits,conflict,proofFinder(g,hits));
     if(!effort)return null;
     const {singles,pairs,triples,peak,depths}=effort;
     const tier=peak?4:pairs+triples?3:singles?2:1;
-    return {tier,effort,depth:peak,depths,values:[n,singles,2*pairs+3*triples,peak,fragmentation(g)]};
+    return {tier,effort,depth:peak,depths,values:[n,singles,2*pairs+3*triples,peak,fragmentation(g),effort.discovery]};
   }
-  // A filter stores the lower bound for each band. Zero disallows that
+  // The first five axes use lower bounds. Discovery uses band IDs. Zero disallows that
   // technique. -1 is a wildcard, including zero. The preset buttons use
   // the very same matching code as the custom editor.
-  const ranges=[[6,7,8,9],[0,1,4,7,10],[0,2,3,4,6],[0,2,3,4,5,6],[0,1,3,6,11]];
-  const presets=[[6,0,0,0,0],[7,1,0,0,0],[8,4,2,0,0],[9,7,4,3,0]];
+  const ranges=[[6,7,8,9],[0,1,4,7,10],[0,2,3,4,6],[0,2,3,4,5,6],[0,1,3,6,11],[0,1,2,3,4,5]];
+  const presets=[[6,0,0,0,0,0],[7,1,0,0,0,0],[8,4,2,0,0,0],[9,7,4,6,0,2]];
   const same=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
   const presetId=profile=>presets.findIndex(p=>same(p,profile))+1;
   const valid=profile=>Array.isArray(profile)&&profile.length===ranges.length&&
     profile.every((v,i)=>v===-1||ranges[i].includes(v));
-  const band=(i,v)=>ranges[i].filter(k=>k<=v).at(-1);
+  const discoveryBand=v=>v===0?0:v<=2?1:v<=4?2:v<=7?3:v<=12?4:5;
+  const band=(i,v)=>i===5?discoveryBand(v):ranges[i].filter(k=>k<=v).at(-1);
   const bands=values=>values.map((v,i)=>band(i,v));
   const accepts=(filter,values)=>filter.every((v,i)=>v===-1||v===values[i]);
   const matches=(filter,rating)=>valid(filter)&&accepts(filter,bands(rating.values));
@@ -428,7 +454,7 @@ const Parks = (() => {
     return {...result,rating,level:rating.tier,profile:filter.slice()};
   }
   // Finite search for a fresh partition. For thin bands we can also draw
-  // from a verified pool. Never loosen the five bounds to satisfy a request.
+  // from a verified pool. Never loosen the six bounds to satisfy a request.
   function* generate(filter,previous=''){
     const available=choices(filter);
     if(!available.length)return;
@@ -457,6 +483,6 @@ const Parks = (() => {
     }
   }
   return {prepare,analyze,canonical,alternative,acceptable,fromSeed,fresh,reshape,scatter,fragmentation,
-    usePatterns,ranges,presets,presetId,valid,bands,matches,choices,nearest,generate};
+    weight,discoveryCurve,discoveryBand,usePatterns,ranges,presets,presetId,valid,bands,matches,choices,nearest,generate};
 })();
 if(typeof module!=='undefined')module.exports=Parks;

@@ -8,11 +8,11 @@
 <meta name="description" content="Find the hidden cats, one per row, column and color. Play fresh, uniquely solvable puzzles with four difficulty presets or a custom profile.">
 <link rel="icon" type="image/svg+xml" href="cat.svg">
 <link rel="preload" href="nunito.ttf" as="font" crossorigin>
-<link rel="stylesheet" href="style.css?v=9">
-<script src="engine.js?v=6" defer></script>
-<script src="patterns.js?v=6" defer></script>
-<script src="step.js?v=6" defer></script>
-<script src="game.js?v=10" defer></script>
+<link rel="stylesheet" href="style.css?v=11">
+<script src="engine.js?v=11" defer></script>
+<script src="patterns.js?v=11" defer></script>
+<script src="step.js?v=11" defer></script>
+<script src="game.js?v=11" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -118,12 +118,12 @@
     <div class="dimension">
       <label for="conflictTarget">Common conflicts</label>
       <span class="picker"><select id="conflictTarget" aria-describedby="conflictHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
-      <span id="conflictHelp">One check rules out cells that conflict with every option in a row, column or color.</span>
+      <span id="conflictHelp">One check rules out cells that clash with every option in a row, column or color.</span>
     </div>
     <div class="dimension">
       <label for="setTarget">Pairs &amp; triples</label>
       <span class="picker"><select id="setTarget" aria-describedby="setHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
-      <span id="setHelp">A pair reserves two rows, columns or colors for 2 points. A triple scores 3.</span>
+      <span id="setHelp">Reserve two rows, columns or colors for 2 points, or three for 3 points.</span>
     </div>
     <div class="dimension">
       <label for="proofTarget">Proof depth</label>
@@ -131,9 +131,14 @@
       <span id="proofHelp">Longest proof, counting the trial cat and each forced cat.</span>
     </div>
     <div class="dimension">
+      <label for="discoveryTarget">Proof discovery</label>
+      <span class="picker"><select id="discoveryTarget" aria-describedby="discoveryHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
+      <span id="discoveryHelp"></span>
+    </div>
+    <div class="dimension">
       <label for="fragmentTarget">Fragmentation</label>
       <span class="picker"><select id="fragmentTarget" aria-describedby="fragmentHelp"></select><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg></span>
-      <span id="fragmentHelp">Count extra pieces across all colors. Only shared edges connect cells. Each color still has one cat.</span>
+      <span id="fragmentHelp">Extra pieces across all colors. Each color still has one cat.</span>
     </div>
   </div>
   <p id="profileHint" role="status"></p>
@@ -145,7 +150,7 @@
   <div class="rule"><img src="cat.svg" alt=""><span><b>Double-tap or double-click</b> to look for a cat, even on a marked square.</span></div>
   <div class="rule"><svg class="icon"><use href="#wrong"/></svg><span>A <b>red cross</b> means no cat is there. Tap to clear it and keep playing.</span></div>
   <div class="rule"><svg class="icon"><use href="#bulb"/></svg><span><b>One step</b> uses your cats, notes and red crosses. Blue outlines show changes. Tap <b>Why?</b> for the reasoning or <b>Undo</b> to reverse the step.</span></div>
-  <p class="aboutDepth">Choose a preset or tap <b>Customize</b> to adjust all five settings. <b>Board stats</b> shows how the solver rated your puzzle.</p>
+  <p class="aboutDepth">Choose a preset or tap <b>Customize</b> to adjust all six settings. <b>Board stats</b> shows how the solver rated your puzzle.</p>
   <p class="keyboard">Keyboard • Move with arrow keys, mark with Space and check with Enter. Undo with Ctrl or ⌘ + Z.</p>
 </template>
 </body>

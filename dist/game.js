@@ -122,9 +122,25 @@ const profileLabels=[
   {1:'1–3 checks',4:'4–6 checks',7:'7–9 checks',10:'10+ checks'},
   {2:'2 pts',3:'3 pts',4:'4–5 pts',6:'6+ pts'},
   {2:'2 steps',3:'3 steps',4:'4 steps',5:'5 steps',6:'6+ steps'},
-  {0:'Connected',1:'1–2 extra',3:'3–5 extra',6:'6–10 extra',11:'11+ extra'}
+  {0:'Connected',1:'1–2 extra',3:'3–5 extra',6:'6–10 extra',11:'11+ extra'},
+  {0:'None',1:'Obvious',2:'Guided',3:'Moderate',4:'Obscure',5:'Very obscure'}
 ];
-const fieldNames=['Placements','Common conflicts','Pairs & triples','Proof depth','Fragmentation'];
+const fieldNames=['Placements','Common conflicts','Pairs & triples','Proof depth','Fragmentation','Proof discovery'];
+// Keep layout at index 4 for existing saves, with the two proof controls together in the UI.
+const fieldOrder=[0,1,2,3,5,4];
+const discoveryHints=[
+  'No proof by contradiction needed.',
+  'At most 2',
+  'More than 2 and up to 4',
+  'More than 4 and up to 7',
+  'More than 7 and up to 12',
+  'More than 12'
+];
+function discoveryHint(level){
+  if(level===-1)return 'Any number of tries to find a useful starting square.';
+  if(level===0)return discoveryHints[0];
+  return discoveryHints[level]+' tries on average to find the least obvious proof.';
+}
 const caption=(i,v)=>v===-1?(i===4?'Unrestricted':'Any'):profileLabels[i][v]??'Off';
 const plural=(n,unit)=>n+' '+unit+(n===1?'':'s');
 function showProfile(profile,ready){
@@ -138,7 +154,8 @@ function showProfile(profile,ready){
 }
 function editProfile(body){
   body.append($('#profileForm').content.cloneNode(true));
-  const choices=[...body.querySelectorAll('select')];
+  const choices=[];
+  body.querySelectorAll('select').forEach((select,j)=>choices[fieldOrder[j]]=select);
   const buttons=body.querySelectorAll('[data-preset]');
   const apply=$('#confirm'),hint=$('#profileHint'),suggest=$('#suggest');
   const initial=board.profile;
@@ -147,6 +164,7 @@ function editProfile(body){
     const id=Parks.presetId(draft);
     buttons.forEach((btn,i)=>btn.setAttribute('aria-pressed',i+1===id));
     choices.forEach((select,i)=>select.value=String(draft[i]));
+    $('#discoveryHelp').textContent=discoveryHint(draft[5]);
     const possible=Parks.choices(draft).length>0;
     const keep=Parks.matches(draft,board.rating);
     apply.disabled=!possible;
@@ -164,7 +182,15 @@ function editProfile(body){
   }
   choices.forEach((select,i)=>{
     for(const k of [...Parks.ranges[i],-1])select.add(new Option(caption(i,k),String(k)));
-    select.onchange=()=>{draft[i]=Number(select.value);update(i);};
+    select.onchange=()=>{
+      draft[i]=Number(select.value);
+      if(i===3||i===5){
+        const other=i===3?5:3;
+        if(draft[i]===0)draft[other]=0;
+        else if(draft[other]===0)draft[other]=-1;
+      }
+      update(i);
+    };
   });
   buttons.forEach((btn,i)=>btn.onclick=()=>{draft=Parks.presets[i].slice();update();});
   update();
@@ -180,7 +206,8 @@ function editProfile(body){
 }
 function explainMetric(body){
   const {effort:e,values}=board.rating;
-  const {longest,runs,depths,proofWork,pairs,triples,singles}=e;
+  const {longest,runs,proofs,discovery,pairs,triples,singles}=e;
+  const fmt=x=>String(Number(x.toFixed(2)));
   body.classList.add('ratingText');
   const table=document.createElement('dl');
   table.className='breakdown';
@@ -194,8 +221,9 @@ function explainMetric(body){
   };
   const extra=values[4];
   const measured=[plural(values[0],'cat'),plural(singles,'check'),values[2]+' pts',
-    plural(e.peak,'step'),extra?plural(extra,'extra piece'):'0 · Connected'];
-  fieldNames.forEach((label,i)=>line(label,values[i]||i===4?measured[i]:'None'));
+    plural(e.peak,'step'),extra?plural(extra,'extra piece'):'0 · Connected',
+    caption(5,Parks.discoveryBand(discovery))+' · '+fmt(discovery)];
+  fieldOrder.forEach(i=>line(fieldNames[i],values[i]||i===4?measured[i]:'None'));
   body.append(table);
   if(extra)detail((board.n+extra)+' pieces in '+board.n+' colors',
     'Each color has one cat across all its pieces. Only shared edges connect cells.');
@@ -206,14 +234,51 @@ function explainMetric(body){
     if(singles)work.push(plural(singles,'common conflict'));
     if(pairs)work.push(plural(pairs,'pair'));
     if(triples)work.push(plural(triples,'triple'));
-    if(proofWork)work.push(plural(proofWork,'proof step'));
-    detail('Reasoning effort · '+plural(e.score,'point'),work.join(', ')+'. Each conflict check costs 1 point, a pair 2, a triple 3 and each proof step 1. Forced cats are counted separately.');
-    if(depths.length)detail('Proof lengths',depths.join(' · ')+' steps. Each proof starts with a trial cat and counts forced placements until a contradiction.');
+    if(proofs.length)work.push(fmt(e.successWork+e.failedWork)+' expected proof steps');
+    detail('Reasoning effort · '+fmt(e.score)+(e.score===1?' point':' points'),
+      work.join(', ')+'. A check costs 1 point, a pair 2 and a triple 3. Forced cats outside proofs are free.');
+    if(proofs.length){
+      detail('Proof discovery · '+fmt(discovery)+' tries',
+        'The highest average number of tries to find a useful start. Squares stand out when their color, row or column has few options left. Color gets twice the weight.');
+      detail('Proofs in order',proofs.map(p=>plural(p.depth,'step')+' ('+fmt(p.attempts)+' tries)').join(' · ')+
+        '. Length counts the trial cat and each forced placement up to the contradiction.');
+      detail('Expected proof work',fmt(e.successWork)+' steps in successful trials and '+fmt(e.failedWork)+
+        ' in unsuccessful ones. Each costs 1 point.');
+      const more=document.createElement('details');
+      more.className='proofDetails';
+      const summary=document.createElement('summary');
+      summary.textContent='How discovery is estimated';
+      more.append(summary);
+      const intro=document.createElement('p');
+      intro.textContent='When other techniques stall, count the remaining options in each square’s color (C), row (R) and column (K). Try squares without repeating, with weights of 2/C³ + 1/R³ + 1/K³.';
+      const legend=document.createElement('p');
+      legend.textContent='A trial stops when it stalls, reaches a contradiction or hits the step limit. The highlighted limit minimizes the expected total steps. The route follows the most likely successful start within that limit.';
+      more.append(intro,legend);
+      proofs.forEach((p,j)=>{
+        const table=document.createElement('table');
+        table.createCaption().textContent='Proof '+(j+1);
+        const headings=table.createTHead().insertRow();
+        for(const text of ['Step limit','Avg. tries','Avg. work']){
+          const th=document.createElement('th');
+          th.scope='col';th.textContent=text;headings.append(th);
+        }
+        const rows=table.createTBody();
+        for(const point of p.curve){
+          const row=rows.insertRow(),chosen=point.limit===p.limit;
+          if(chosen)row.className='chosen';
+          row.insertCell().textContent=point.limit+(chosen?' ✓':'');
+          row.insertCell().textContent=fmt(point.attempts);
+          row.insertCell().textContent=fmt(point.expected);
+        }
+        more.append(table);
+      });
+      body.append(more);
+    }
     detail('Checks before a forced cat',runs.map(k=>plural(k,'check')).join(', then ')+'. Each proof counts as one check. The longest run adds '+plural(Math.max(0,longest-1),'point')+' for checks after the first.');
   }
   const note=document.createElement('p');
   note.className='ratingFoot';
-  note.textContent='Reasoning effort describes one solving route. Fragmentation measures the layout separately.';
+  note.textContent='Stats describe one route from the empty board. One step plans from your current marks and can take a different route.';
   body.append(note);
 }
 function render(){
@@ -243,9 +308,10 @@ function install(b,fromSave=null){
   // Pre-fragmentation profiles always requested connected colors, even
   // when every reasoning control was a wildcard.
   if(Array.isArray(b.profile)&&b.profile.length===4)b.profile=[...b.profile,0];
+  if(Array.isArray(b.profile)&&b.profile.length===5)b.profile.push(b.profile[3]===0?0:-1);
   if(!Parks.choices(b.profile).length||!Parks.matches(b.profile,b.rating)){
     b.profile=Parks.bands(b.rating.values);
-    if(!Parks.choices(b.profile).length)b.profile=[b.n,-1,-1,-1,b.profile[4]];
+    if(!Parks.choices(b.profile).length)b.profile=[b.n,-1,-1,-1,b.profile[4],-1];
   }
   delete b.target;
   b.level=b.rating.tier;
@@ -300,7 +366,7 @@ function generate(profile){
     chunk();
   }
   try{
-    const w=worker=new Worker('maker.js?v=6');
+    const w=worker=new Worker('maker.js?v=11');
     w.onmessage=e=>{w.terminate();receive(e.data);};
     w.onerror=e=>{e.preventDefault();w.terminate();if(id===loadId)fallback();};
     w.postMessage({profile,previous});
@@ -429,7 +495,7 @@ function takeStep(){
     },0);
   }
   try{
-    const w=job.worker=new Worker('step-worker.js?v=6');
+    const w=job.worker=new Worker('step-worker.js?v=11');
     w.onmessage=e=>apply(e.data);
     w.onerror=e=>{e.preventDefault();fallback();};
     w.postMessage(input);

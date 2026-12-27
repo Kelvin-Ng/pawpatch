@@ -4,7 +4,7 @@ const P=global.Parks=require('../dist/engine.js');
 require('../dist/patterns.js');
 const {plan}=require('../dist/step.js');
 const kinds=new Set();
-const patterns=P.choices([-1,-1,-1,-1,-1]);
+const patterns=P.choices(P.ranges.map(()=>-1));
 const blank=b=>b.z.map(()=>0);
 
 // Independent set-based replay checks all premises, including hypothetical
