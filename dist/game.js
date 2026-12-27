@@ -1,7 +1,24 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const grid=$('#grid'), frame=$('#frame'), modal=$('#popup'), message=$('#message');
-const palette=['#ffbcbd','#b7dfad','#b8d9fa','#ffe291','#d7c3f2','#ffc49d','#9fe1d9','#efbadd','#d9e994'];
+// A board of size n uses exactly the first n entries. Keep the first seven
+// hues distinct, then add only one easily named variant per color family.
+const palette=[
+  {fill:'#ff7071',name:'red',        zh:'紅'},
+  {fill:'#46b75b',name:'green',      zh:'綠'},
+  {fill:'#69a6ff',name:'blue',       zh:'藍'},
+  {fill:'#ffe446',name:'yellow',     zh:'黃'},
+  {fill:'#c68af9',name:'purple',     zh:'紫'},
+  {fill:'#ffaa4b',name:'orange',     zh:'橙'},
+  {fill:'#4bdde9',name:'cyan',       zh:'青'},
+  {fill:'#ffb8de',name:'pink',       zh:'粉紅'},
+  {fill:'#b7ffc1',name:'light green',zh:'淺綠'}
+];
+const useChineseNames=/^(zh|yue)(-|$)/i.test(navigator.language);
+function colorName(id){
+  const {name,zh}=palette[id];
+  return useChineseNames?name+' ('+zh+')':name;
+}
 const drawIcon=(id,cls='')=>'<svg class="icon '+cls+'" aria-hidden="true"><use href="#'+id+'"/></svg>';
 const cat='<img alt="" draggable="false" src="cat.svg">';
 const KEY='pawpatch.state.v1', SOUND='pawpatch.sound';
@@ -81,7 +98,7 @@ function paint(i){
   const state=marks[i],btn=tiles[i];
   btn.innerHTML=state===0?'':state===1?drawIcon('cross','note'):state===2?cat:drawIcon('wrong','error');
   const r=Math.floor(i/board.n)+1,c=i%board.n+1;
-  btn.setAttribute('aria-label','Row '+r+', column '+c+', color '+(board.z[i]+1)+', '+['empty','pencil mark','cat found','incorrect claim'][state]);
+  btn.setAttribute('aria-label','Row '+r+', column '+c+', '+colorName(board.z[i])+', '+['empty','pencil mark','cat found','incorrect claim'][state]);
 }
 function drawLines(){
   const {n,z}=board;
@@ -207,7 +224,7 @@ function render(){
   focusIndex=0;
   tiles=z.map((color,i)=>{
     const btn=document.createElement('button');
-    btn.className='square';btn.style.backgroundColor=palette[color];
+    btn.className='square';btn.style.backgroundColor=palette[color].fill;
     btn.tabIndex=i?-1:0;btn.dataset.i=i;
     grid.append(btn);
     return btn;
@@ -293,12 +310,11 @@ function generate(profile){
 // state it starts from. Editing or undoing cancels any pending computation.
 let planning=null,route=null,stepInfo=null;
 const locationOf=i=>'R'+(Math.floor(i/board.n)+1)+'C'+(i%board.n+1);
-const colorNames=['rose','green','blue','yellow','purple','peach','teal','pink','lime'];
 function unitName(u){
   const {n}=board;
   if(u<n)return 'row '+(u+1);
   if(u<2*n)return 'column '+(u-n+1);
-  return 'the '+colorNames[u-2*n]+' group';
+  return 'the '+colorName(u-2*n)+' group';
 }
 const stepTitles={place:'Forced cat',common:'Common conflict',pair:'Pair',triple:'Triple',proof:'Contradiction',repair:'Note corrected'};
 function summaryOf({kind,cells}){

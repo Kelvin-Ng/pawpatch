@@ -8,11 +8,11 @@
 <meta name="description" content="Find the hidden cats, one per row, column and color. Play fresh, uniquely solvable puzzles with four difficulty presets or a custom profile.">
 <link rel="icon" type="image/svg+xml" href="cat.svg">
 <link rel="preload" href="nunito.ttf" as="font" crossorigin>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script src="engine.js?v=6" defer></script>
 <script src="patterns.js?v=6" defer></script>
 <script src="step.js?v=6" defer></script>
-<script src="game.js?v=6" defer></script>
+<script src="game.js?v=7" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -29,7 +29,10 @@
   <symbol id="restart" viewBox="0 0 24 24"><path d="M3.4 10A8.8 8.8 0 1 1 5 17M3 4v6.5h6.5"/></symbol>
   <symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" stroke-width="3.1"/></symbol>
   <symbol id="tap" viewBox="0 0 24 24"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="#cce6fb"/><path d="m8 8 8 8m-8 0 8-8"/></symbol>
-  <symbol id="wrong" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" stroke="#d6273c" stroke-width="5.2"/></symbol>
+  <symbol id="wrong" viewBox="0 0 24 24">
+    <path d="M5 5l14 14M5 19 19 5" stroke="#fffdf5" stroke-width="7.5"/>
+    <path d="M5 5l14 14M5 19 19 5" stroke="#c51632" stroke-width="5.2"/>
+  </symbol>
 </svg>
 <div class="landscape" aria-hidden="true"><i></i><i></i><i></i></div>
 <div class="page">
