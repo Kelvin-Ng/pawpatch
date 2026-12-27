@@ -51,7 +51,7 @@ main{margin:auto;display:grid;grid-template-columns:var(--board) var(--panel);ga
 .square{position:relative;border-radius:0;min-width:0;min-height:0;display:grid;place-items:center;grid-template-columns:100%;grid-template-rows:100%;padding:0;overflow:hidden;outline-offset:-5px;transition:none;touch-action:none}
 .square:focus-visible{outline:3px dashed var(--ink);outline-offset:-6px}
 .square>*{pointer-events:none;position:relative;animation:appear .16s ease-out;transform-origin:50% 60%}
-.square .note{width:52%;height:52%;color:#372e2b}
+.square .note{width:52%;height:52%;color:#453c3ad9}
 .square .error{width:74%;height:74%;filter:drop-shadow(0 1px 0 #63212c44)}
 .square img{width:80%;height:80%;animation:bounce .36s ease-out;filter:drop-shadow(0px 2px 0px #542e2922)}
 @keyframes appear{from{transform:scale(.64);opacity:.25}}
@@ -313,7 +313,7 @@ dialog:has(.ratingText) .portrait{width:50px}
 
 /* The solver changes only cells carrying the high-contrast blue outline. */
 .square.assisted:after{content:"";position:absolute;inset:6%;border:clamp(2px,.31vw,4px) solid #134fa6;border-radius:17%;box-shadow:0 0 0 1.5px #fffdf5,inset 0 0 0 1.5px #fffdf5;pointer-events:none;animation:focusStep .4s ease-out}
-.square.assisted .note{color:#082f6d;stroke-width:3}
+.square.assisted .note{color:#0c408e;stroke-width:3}
 @keyframes focusStep{from{background:#fff9;transform:scale(.75)}to{transform:scale(1)}}
 .tools{grid-template-columns:1.28fr 1fr 1.1fr;column-gap:9px}
 .tools .primary{grid-column:1/-1}
